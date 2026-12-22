@@ -1,6 +1,6 @@
 # Smia
 
-A local-first workbench for you and your AI agents, version 0.1.1. One window holds your projects and
+A local-first workbench for you and your AI agents, version 0.1.2. One window holds your projects and
 their task boards, a chat with your agents (Claude Code, Codex, or a small model on your own computer),
 AI assistants that run jobs for you in their own containers, and the tools they use.
 
@@ -24,8 +24,11 @@ AI assistants that run jobs for you in their own containers, and the tools they 
   your conversation) unless you approve the exact words, and changes an assistant proposes wait for your yes,
   except in folders you lend it with write access.
 - **Slate Editor and Branchlane** are built in, for code and for Git.
-- **3D.** A page for the project's models: turn STL and OBJ models in Smia, or open them in Blender or
-  QymCAD. Under Engines, Smia also finds Sculta, Godot, Rust and other build tools on your computer.
+- **3D workbench.** Make parts with your AI and [Sculta](https://github.com/wrong-nebula/sculta): ask in the
+  chat, change sizes with sliders or write the script, and see the part, a measured drawing and whether it is
+  watertight. The AI only proposes a script; you choose whether to use and save it. Export STL, OBJ, GLB, 3MF
+  or STEP, or open models in Blender or QymCAD. Sculta is a separate program you install yourself (GPL-3.0);
+  Smia runs it without file access. Under Engines, Smia also finds Godot, Rust and other build tools.
 - **Your own menu.** Put the left menu's pages in the order you like and hide the ones you do not use
   (Settings › General).
 

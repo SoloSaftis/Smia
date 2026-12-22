@@ -24,6 +24,7 @@ import { refreshServers } from './ais.mjs';
 import { AiService } from './aiservice.mjs';
 import { changeProject, look } from './workbench.mjs';
 import { modelBytes, models as models3d, openModel } from './models3d.mjs';
+import { build as build3d, exportModel, readScript, save as save3d, workbench as workbench3d } from './sculpt.mjs';
 import { change as changeHandbook, looked, refresh, show as showHandbook } from './handbook.mjs';
 import { changeInstall, state as installs, stopInstalls } from './install.mjs';
 import { edit as editFiles } from './editor.mjs';
@@ -222,11 +223,13 @@ const server = http.createServer(async (req, res) => {
       if (parts[2] === '3d') { // the 3D page: its models, a model's bytes for the preview, and opening one in a program
         if (req.method === 'GET') {
           const name = url.searchParams.get('name');
+          if (url.searchParams.get('sculta') === '1') { try { return send(res, 200, JSON.stringify(await workbench3d(list.key)), 'application/json'); } catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); } }
           if (name === null) { try { return send(res, 200, JSON.stringify(await models3d(list.key)), 'application/json'); } catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); } }
           try { return send(res, 200, modelBytes(list.key, name), 'application/octet-stream'); } catch (error) { return send(res, 404, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
         }
         if (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin))) return send(res, 403, 'Forbidden');
-        try { return send(res, 200, JSON.stringify(await openModel(list.key, JSON.parse(await readBody(req)) ?? {})), 'application/json'); }
+        // Sculta: build the page's script, save it, or export the model; otherwise open a model in a program
+        try { const b = JSON.parse((await readBody(req, 2e6, true)).toString('utf8')) ?? {}; const act = { build: build3d, read: readScript, save: save3d, export: exportModel }[b.action]; return send(res, 200, JSON.stringify(act ? await act(list.key, b) : await openModel(list.key, b)), 'application/json'); }
         catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
       }
       if (['edit', 'git'].includes(parts[2])) { // the Slate Editor and Branchlane pages: only our own page, also for reading

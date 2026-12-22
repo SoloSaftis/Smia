@@ -323,3 +323,28 @@ ol.rail-order { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px
 ol.rail-order li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 ol.rail-order .name { flex: 1; }
 ol.rail-order button:not(.switch) { min-width: 30px; padding: 2px 8px; }
+
+/* The 3D workbench: chat, sliders and script on the left, the model on the right, its numbers below */
+.wb3d { margin: 14px 0 26px; } .wb3d > .btns { align-items: center; margin-bottom: 10px; }
+.cols3d { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; min-height: 560px; }
+.side3d { border-right: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; background: var(--side); }
+.side3d .tabs3d { margin: 0 0 4px; } .side3d .tabs3d button { flex: 1; padding: 6px 0; }
+.stage3d { display: flex; flex-direction: column; min-width: 0; }
+.tools3d { padding: 10px 12px; border-bottom: 1px solid var(--line); align-items: center; } .tools3d .seg { margin-right: 0; }
+.view3d { flex: 1; display: grid; place-items: center; padding: 10px; min-height: 420px; background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--act) 9%, transparent), transparent 70%); }
+.view3d canvas.model3d { height: min(58vh, 560px); border: 0; background: transparent; }
+.view3d img { max-width: 100%; max-height: min(58vh, 560px); border-radius: 8px; } .view3d img.paper3d { background: #fff; padding: 8px; }
+.stats3d { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-top: 1px solid var(--line); font-size: 13.5px; } .stats3d .grow { flex: 1; }
+.stats3d code { padding: 2px 8px; border: 1px dashed var(--line); border-radius: 6px; } .tag.warn { color: var(--warn); }
+#msg3d p { margin: 0; padding: 0 12px 10px; }
+.code3d { white-space: pre; overflow: auto; width: 100%; min-height: 380px; flex: 1; resize: vertical; font: 13px/1.5 ui-monospace, monospace; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); tab-size: 2; }
+.sizes3d { display: grid; gap: 10px; } .size3d { display: grid; grid-template-columns: 70px 1fr 74px; align-items: center; gap: 8px; } .size3d span { font-family: ui-monospace, monospace; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.size3d input[type=number] { width: 74px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
+#chat3d { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; } #chat3d > p { margin: 0; font-size: 13px; }
+.log3d { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; max-height: 46vh; }
+.msg3d { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--card); } .msg3d.you { background: var(--on-bg); } .msg3d p { margin: 4px 0 6px; white-space: pre-wrap; font-size: 13.5px; }
+.tips3d { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; } .tips3d p { margin: 0; } .tips3d button { text-align: left; }
+form.ask3d { display: flex; flex-direction: column; gap: 6px; } form.ask3d textarea { width: 100%; resize: vertical; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); } form.ask3d button { align-self: flex-end; }
+.start3d { border: 1px dashed var(--line); border-radius: 12px; padding: 16px 18px; margin: 14px 0 24px; }
+@media (max-width: 900px) { .cols3d { grid-template-columns: 1fr; } .side3d { border-right: 0; border-bottom: 1px solid var(--line); } }
+.end3d { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
