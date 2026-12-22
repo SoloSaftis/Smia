@@ -1,0 +1,26 @@
+# A royal crown. The sizes below show as sliders under Customize.
+units("mm")
+radius = 60    # 45..85
+band = 24      # 14..40
+wall = 3       # 2..6
+points = 8     # 5..12
+spike = 34     # 16..60
+gem = 5        # 3..8
+arch = 58      # 40..90
+
+_r = radius - wall/2
+_half = pi / points
+# The band, with a beaded rim along the top and the bottom
+_band = pipe(radius, radius - wall, band, z0=0)
+_rims = torus(radius, 1.8, segs=96, rings=12, at=(0, 0, 0)) | add(torus(radius, 1.8, segs=96, rings=12), at=(0, 0, band))
+# The points: a tall leaf on each, a small one between them
+_leaf = cone(7, 1.2, spike, segs=24, at=(_r, 0, 0), z0=band) | radial(points)
+_small = cone(4.5, 1, spike*0.5, segs=24, at=(_r*cos(_half), _r*sin(_half), 0), z0=band) | radial(points)
+# Two arches over the top, an orb and a cross
+_arches = arc_tube(center=(0, 0, band), rx=_r, rz=arch, start=0, end=180, r=2.6) | add(arc_tube(center=(0, 0, band), rx=_r, rz=arch, start=0, end=180, r=2.6) | rot(0, 0, 90))
+_top = sphere(8, segs=40, at=(0, 0, band + arch + 6)) | add(box(3.4, 3.4, 20, at=(0, 0, band + arch + 22))) | add(box(13, 3.4, 3.4, at=(0, 0, band + arch + 25)))
+gold = _band | add(_rims) | add(_leaf) | add(_small) | add(_arches) | add(_top) | mat("gold", color=(0.93, 0.7, 0.22), metallic=1, roughness=0.22) | smooth()
+pearls = sphere(3.4, segs=24, at=(_r, 0, band + spike + 1.5)) | radial(points) | mat("pearl", color=(0.97, 0.95, 0.9), roughness=0.3)
+rubies = icosphere(gem, subdiv=2, at=(radius + 1.2, 0, band/2)) | radial(points) | mat("ruby", color=(0.78, 0.05, 0.12), roughness=0.1)
+sapphires = icosphere(gem*0.7, subdiv=2, at=((radius + 1.2)*cos(_half), (radius + 1.2)*sin(_half), band/2)) | radial(points) | mat("sapphire", color=(0.08, 0.22, 0.78), roughness=0.1)
+velvet = sphere(_r - 3, segs=48, rings=24, at=(0, 0, band*0.4)) | scale(1, 1, 0.75) | cut(box(200, 200, 200, at=(0, 0, -100 + band*0.4))) | mat("velvet", color=(0.5, 0.03, 0.1), roughness=0.9)

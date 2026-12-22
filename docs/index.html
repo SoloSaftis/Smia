@@ -4,13 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="Smia is a local-first AI workbench. Try a meal planner, turn a 3D part and follow an agent’s task on a project board.">
-  <title>Smia — One AI coordinator for all your projects</title>
+  <meta name="description" content="Smia is a local-first AI workbench. Try the agent office, plan meals, turn a royal crown and play a game in your browser.">
+  <title>Smia — Your local AI workbench</title>
   <link rel="icon" href="anvil.png">
   <link rel="stylesheet" href="style.css">
   <script defer src="play.js"></script>
-  <script defer src="viewer.js"></script>
+  <script defer src="office.js"></script>
+  <script defer src="extras.js"></script>
 </head>
 <body id="top">
 <a class="skip" href="#main">Skip to content</a>
@@ -25,48 +28,85 @@
   <path id="box" d="M12 1 22 6.5v11L12 23 2 17.5v-11ZM2 6.5 12 12l10-5.5M12 12v11"/>
   <path id="next" d="M4 12h16m-7-7 7 7-7 7"/>
   <path id="reset" d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/>
+<path id="pause" d="M8 5v14M16 5v14" stroke-width="4"/>
+  <path id="hand" d="M7 12V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-13 4l-4-7q1-3 3-1l2 3z"/>
+  <path id="check" d="M3 12l6 6L21 6"/>
+  <path id="plus" d="M4 12h16M12 4v16"/>
+  <path id="quiet" d="M3 12h7l-7 8h7m3-16h8l-8 9h8"/>
+  <path id="people-icon" d="M5 6h14a3 3 0 0 1 3 3v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a3 3 0 0 1 3-3zM12 6V2h-2m-3 9v3m10-3v3m-7 2h4"/>
+  <path id="github" fill="currentColor" stroke="none" d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.1 0 0 1-.4 3.3 1.2a11.8 11.8 0 0 1 5.9 0C17.4 4.8 18.4 5.2 18.4 5.2c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.2 0 4.5-2.8 5.5-5.4 5.8.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6"/>
 </defs></svg>
 <div class="sky">
   <header class="wrap">
-    <a class="brand" href="#top"><img src="anvil.png" alt="" width="39" height="39">Smia <span>v0.1.4</span></a>
+    <a class="brand" href="#top"><img src="anvil.png" alt="" width="42" height="42">Smia <span>v0.1.4</span></a>
     <nav aria-label="Main">
-      <a href="#playground">Playground</a><a href="#demo">Video demo</a><a href="#setup">Get started</a>
+      <a href="#office">Agent office</a><a href="#playground">Playground</a><a href="#setup">Get started</a>
     </nav>
     <div class="utilities">
-      <button id="theme" hidden aria-label="Switch colour scheme"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#sun"/></svg></button>
-      <a class="button" href="https://github.com/SoloSaftis/Smia">GitHub <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow"/></svg></a>
+      <button id="theme" hidden aria-label="Switch colour scheme"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#moon"/></svg></button>
+      <a class="button" href="https://github.com/SoloSaftis/Smia"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#github"/></svg> GitHub <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow"/></svg></a>
     </div>
   </header>
-  <div class="wrap hero" id="main" tabindex="-1">
-    <p class="kicker"><span></span>Local-first AI workbench</p>
-    <h1>One AI coordinator.<br><em>All your projects.</em></h1>
-    <p class="lead">Plan work, chat with agents and build apps in one place. Smia runs on your computer as a desktop app or in your browser.</p>
+  <div class="hero wrap" id="main" tabindex="-1">
+    <h1>Your local AI workbench<span>.</span></h1>
+    <p class="lead">Plan projects, build apps and put AI agents to work. <br>Smia runs on your computer, on Linux or in your browser.</p>
     <div class="actions">
-      <a class="button primary" href="https://github.com/SoloSaftis/Smia/releases/latest"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#download"/></svg>Download for Linux</a>
-      <a class="button" id="watch" href="#demo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#play"/></svg>Watch demo</a>
+      <a class="button primary" href="https://github.com/SoloSaftis/Smia/releases/latest"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#download"/></svg> Download for Linux</a>
+      <a class="button" id="watch" href="#demo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#play"/></svg> Watch demo</a>
     </div>
   </div>
+  <section class="office wrap" id="office" aria-labelledby="office-title">
+    <div class="officebar">
+      <h2 id="office-title"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#people-icon"/></svg> Agent office</h2>
+      <span class="live"><span>Scripted demo</span></span>
+      <div hidden id="motion">
+        <button id="pause-room" aria-label="Pause office animation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#pause"/></svg></button>
+        <button id="reset-room" aria-label="Reset office"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#reset"/></svg></button>
+      </div>
+    </div>
+    <div class="scene">
+      <img src="room.png" alt="" width="480" height="138">
+      <canvas id="agents" width="480" height="138" aria-hidden="true"></canvas>
+      <div id="labels" aria-hidden="true"></div>
+    </div>
+    <div id="office-tools" hidden>
+      <div class="command">
+        <label class="picker"><canvas width="32" height="32" id="face" aria-hidden="true"></canvas><span class="sr">Choose an agent</span><select id="agent"><option>Pip</option><option>Ada</option><option>Kit</option></select></label>
+        <button class="button primary" id="assign"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#plus"/></svg> Give task</button>
+        <button class="button" id="ask"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#hand"/></svg> Raise hand</button>
+        <button class="button" id="idle"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#quiet"/></svg> Go quiet</button>
+        <button class="button" id="finish"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#check"/></svg> Finish</button>
+      </div>
+      <p role="status" id="news"></p>
+      <ul id="roster" class="sr" aria-label="All agents"></ul>
+    </div>
+    <noscript><p>Agents type at their desks, head to the arcade when quiet and raise a hand when they need you. Turn on JavaScript to try the scripted office and other demos.</p></noscript>
+  </section>
 </div>
 <main class="wrap">
   <section aria-label="Smia playground" id="playground">
+    <h2>Try the workbench</h2>
+    <p class="intro">These examples run in this page. No AI calls. Nothing is sent.</p>
     <div class="choices" aria-label="Choose a demo" role="group">
-      <a href="#meals"><img src="basket.png" width="40" height="40" alt="">Meal planner</a>
-      <a href="#models"><img src="cube.png" width="40" height="40" alt="">3D viewer</a>
-      <a href="#board"><img src="terminal.png" width="40" height="40" alt="">Project board</a>
+      <a href="#meals"><img src="basket.png" alt="">Meal planner</a>
+      <a href="#models"><img src="cube.png" alt="">3D workshop</a>
+      <a href="#board"><img src="board.png" alt="">Project board</a>
+      <a href="#games"><img src="game.png" alt="">Games</a>
+      <a href="#panel"><img src="terminal.png" alt="">Terminal</a>
     </div>
     <section class="showcase" id="meals" aria-labelledby="meals-title">
       <div class="explain">
         <p class="label">Work slate</p>
         <h2 id="meals-title">Plan a week of meals</h2>
-        <p>Smia suggests Gemma 4 E2B, a small model that runs on your computer. It plans meals around opened packs to waste as little food as possible.</p>
-        <p>The assistant looks up live prices and pictures in supported Norwegian and Swedish shops, then writes a shopping list and a recipe for each meal.</p>
+        <p>On a modest computer, try a small local model such as Gemma 4 E2B. The meal planner shares packs across the week to cut waste.</p>
+        <p>In Smia, the assistant looks up live prices and pictures in supported Norwegian and Swedish shops, then writes a shopping list and a recipe for each meal.</p>
         <form id="planner" hidden aria-label="Sample meal planner">
           <div class="fields">
             <label>Dinners<select id="days"><option>3</option><option>5</option><option selected>7</option></select></label>
             <label>People<select id="people"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
-            <label>Menu<select id="menu"><option>Vegetarian</option><option>Vegan</option></select></label>
+            <label>Menu<select id="menu"><option selected>Everything</option><option>Fish</option><option>Vegetarian</option><option>Vegan</option></select></label>
           </div>
-          <button class="button primary" type="submit"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#play"/></svg>Run sample</button>
+          <button class="button primary" type="submit"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#play"/></svg>View shopping list</button>
         </form>
         <details><summary>How does the job run?</summary>
           <p>Smia runs ready-made models. It doesn’t train them. Qwen 3.5 2B is another option for this job.</p>
@@ -76,12 +116,12 @@
       <div class="surface groceries">
         <div class="bar"><strong>Sample run, made-up prices</strong><span class="tag">NOK</span></div>
         <div id="sample">
-          <p>For two, Monday’s tomato pasta uses 200 g of a 400 g pack. Tuesday’s pasta bake finishes the pack. At 24 NOK for the pasta and 28 NOK for the tomatoes, that part of the list comes to 52 NOK.</p>
-          <details><summary>Monday’s recipe</summary><p>Simmer 200 g of chopped tomatoes in a little oil. Boil the pasta until tender, drain and stir through the sauce.</p></details>
+          <p>For two, Monday’s traybake uses 300 g of a 400 g pack of frozen chicken pieces. The other 100 g goes into soup. The chicken costs 68.90 NOK in this sample. Tuesday brings salmon pasta and Wednesday, beef ragù.</p>
+          <details><summary>Monday’s recipe</summary><p>Cut 400 g of potatoes and 200 g of carrots into wedges. Toss in oil and roast until golden with the chicken. Cook the chicken through.</p></details>
         </div>
         <div id="result" hidden>
-          <p id="plan-title"></p>
-          <div class="switch">
+          <p class="plan-summary"><span id="plan-title"></span><strong id="plan-cost"></strong></p>
+          <div class="switch" role="group" aria-label="Meal plan view">
             <button id="list-button" aria-pressed="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#cart"/></svg>Shopping list</button>
             <button id="recipes-button" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#book"/></svg>Recipes</button>
           </div>
@@ -90,32 +130,51 @@
             <div class="total">Left to buy <output id="total"></output></div>
           </div>
           <div id="recipes" hidden></div>
+          <p class="hint">Prices are examples in NOK. The list shows what’s left in each pack after the last dinner. We’ve assumed you have oil and water.</p>
         </div>
-        <div id="running" hidden><h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#box"/></svg> Assistant container</h3><ol></ol></div>
         <p role="status" class="sr" id="status"></p>
       </div>
     </section>
     <section class="showcase" id="models" aria-labelledby="model-title">
       <div class="explain">
         <p class="label">3D workspace</p>
-        <h2 id="model-title">Make a 3D part with your AI</h2>
+        <h2 id="model-title">Make a royal crown</h2>
         <p>Smia’s 3D workbench builds parts from short Sculta scripts on your computer. Ask your AI for a change, drag a slider for each size, or edit the script, and see the part, a measured drawing and whether it is watertight.</p>
-        <p>The AI only proposes a script: you choose whether to use it and when to save. Export STL, OBJ, GLB, 3MF or STEP, or open models in Blender or QymCAD.</p>
-        <p class="hint">This sample is an original flanged pulley with a central bore, six spokes and a groove for a belt.</p>
-        <a id="save" class="button" hidden download="pulley.obj"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#download"/></svg>Save sample OBJ</a>
+        <p>You decide whether to use the proposed script and when to save. Export STL, OBJ, GLB, 3MF or STEP, or open models in Blender or QymCAD.</p>
+        <p class="hint">This crown was made in Smia. Look through the arches from above, or open Blueprint to check the size. Try the pulley to change a part and save it.</p>
+        <p class="hint"><a href="crown.sculta" download>Download the Sculta script</a> to try it in Smia.</p>
+        <details><summary>See a change to the crown</summary>
+          <p>Here’s a later version in the workbench. The assistant added small pearls between the points.</p>
+          <a href="crown-after.png"><img class="crown" width="1208" height="954" src="crown-after.png" loading="lazy" alt="Open the full screenshot of the Sculta workbench. The accepted proposal adds three pearls in each gap."></a>
+        </details>
       </div>
       <div class="surface viewer">
-        <div class="bar"><strong>pulley.obj</strong><span class="tag">Sample model</span></div>
-        <div id="still"><img src="pulley.png" alt="Blue six-spoke pulley with a central hole and a grooved rim, seen at an angle." width="620" height="400"></div>
+        <div class="bar"><strong id="filename">crown.sculta</strong><span class="tag">Sample model</span></div>
+        <div id="still">
+          <img loading="lazy" src="crown.png" alt="Smia’s gold crown with crossed arches, pearls, rubies and sapphires over red velvet." width="682" height="440">
+          <p id="load-state" role="status"></p>
+        </div>
         <div id="interactive" hidden>
-          <canvas width="640" height="420" tabindex="0" aria-label="Pulley preview" aria-describedby="turn-help">A six-spoke pulley</canvas>
-          <div class="controls" aria-label="Model controls" role="group">
+          <div class="tools" id="modes" role="group" aria-label="Drawing style">
+            <button>Shaded</button><button>Clay</button><button>Wire</button><button>4-View</button><button>Blueprint</button>
+          </div>
+          <div class="tools" id="directions" role="group" aria-label="Camera">
+            <button>Iso</button><button>Front</button><button>Top</button>
+            <button id="spin">Pause turn</button>
+          </div>
+          <canvas id="model" width="682" height="440" tabindex="0" role="img" aria-label="Crown preview" aria-describedby="turn-help">Royal crown</canvas>
+          <div class="controls" id="camera" aria-label="Model controls" role="group">
             <button aria-label="Turn left">←</button><button aria-label="Turn right">→</button>
             <button aria-label="Tilt up">↑</button><button aria-label="Tilt down">↓</button>
             <button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button>
             <button aria-label="Reset view"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#reset"/></svg></button>
           </div>
-          <p id="turn-help">Drag to turn, or use the arrow keys. Zoom with + and −.</p>
+          <p class="sr" role="status" id="angle"></p><p id="turn-help"></p>
+          <div class="tools" id="objects" role="group" aria-label="Sample model">
+            <button>Royal crown</button><button>Pulley</button>
+          </div>
+          <div hidden id="proposal"><p>Sample suggestion · Widen the centre hole.</p><button class="button" id="apply">Try change</button></div>
+          <a id="save" class="button" hidden download="pulley.obj"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#download"/></svg>Save sample OBJ</a>
         </div>
       </div>
     </section>
@@ -155,6 +214,44 @@
         </div>
       </div>
     </section>
+    <section class="showcase" id="games" aria-labelledby="game-title">
+      <div class="explain">
+        <p class="label">Games</p>
+        <h2 id="game-title">Take the night ferry</h2>
+        <p>Play a project’s browser games inside Smia. Each game runs on a separate origin from the workbench.</p>
+        <p>Try this little version of Moon Ferry. Steer under five stars in as few moves as you can. Each press moves the boat one place. The stars wait for you.</p>
+      </div>
+      <div class="surface">
+        <div class="bar"><strong>Moon Ferry</strong><span class="tag">Sample game</span></div>
+        <div id="sea" aria-hidden="true"><span id="star">★</span><span id="boat"></span></div>
+        <div hidden id="helm">
+          <p role="status" id="score"></p>
+          <div><button class="button" id="left">← Left</button><button class="button" id="right">Right →</button><button class="button" id="again" aria-label="Restart game"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#reset"/></svg></button></div>
+          <p class="hint">You can use the arrow keys here too.</p>
+        </div>
+      </div>
+    </section>
+    <section class="showcase" id="panel" aria-labelledby="panel-title">
+      <div class="explain">
+        <p class="label">Bottom panel</p>
+        <h2 id="panel-title">Check in on the team</h2>
+        <p>Open a terminal below your work. Follow the agents, look through problems or read your board log.</p>
+        <p>This is a simulated terminal. It only reads the examples on this page. Type <code>help</code> or pick a command.</p>
+        <div id="shortcuts" hidden><button>help</button><button>agents</button><button>board</button><button>ls</button><button>clear</button></div>
+      </div>
+      <div class="surface console">
+        <div class="bar"><strong>Aurora Photos</strong><span class="tag">Simulation</span></div>
+        <div id="views" hidden>
+          <div class="switch" role="group" aria-label="Panel view"><button aria-pressed="true">Terminal</button><button>AI at work</button><button>Problems</button><button>Board log</button></div>
+          <div id="shell">
+            <div tabindex="0" role="log" aria-label="Terminal history" id="history"></div>
+            <form id="prompt"><label><span aria-hidden="true">$</span><input id="line" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="90" aria-label="Simulated command"></label><button>Run</button></form>
+          </div>
+          <div id="feed" tabindex="0" role="status" hidden></div>
+        </div>
+        <noscript><p>$ ls<br>photos &nbsp; tests</p></noscript>
+      </div>
+    </section>
   </section>
 
   <section id="demo" class="split">
@@ -163,13 +260,11 @@
       <h2>Watch the board fill up</h2>
       <p>Two agents take on eight tasks in Aurora Photos. Watch the release chart turn green as the work comes in.</p>
       <details><summary>Read the video description</summary>
-        <p>The silent recording starts with eight tasks to do. The agents claim tasks, log progress and attach evidence. By the end, five tasks are done, two are in progress and one is waiting.</p>
+        <p>The silent recording starts with eight tasks to do. The agents claim tasks, log progress and attach evidence. By the end, five tasks are done, two are in progress and one is still to do.</p>
       </details>
-      <div class="stills">Full-size board <a href="smia-light.png">Light</a><a href="smia-dark.png">Dark</a></div>
     </div>
     <figure>
       <video id="movie" width="1280" height="800" controls muted playsinline preload="none" poster="smia-demo-poster.jpg" aria-label="Two agents at work on the Aurora Photos board" aria-describedby="caption">
-        <source src="smia-demo.webm" type="video/webm">
         <source src="smia-demo.mp4" type="video/mp4">
         <a href="smia-demo.mp4">Open the demo video</a>
       </video>
@@ -201,7 +296,7 @@
   </section>
 </main>
 <footer class="wrap">
-  <div><a href="https://solosaftis.github.io/"><img src="anvil.png" width="26" height="26" alt="">SoloSaftis</a>
+  <div><a href="#top"><img src="anvil.png" width="26" height="26" alt="">Smia</a>
   <a href="https://github.com/SoloSaftis/Smia">Source</a><a href="https://github.com/SoloSaftis/Smia/issues">Issues</a><a href="#top">Back to top ↑</a></div>
   <p>Other product names belong to their respective makers.</p>
 </footer>

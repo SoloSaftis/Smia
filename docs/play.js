@@ -16,13 +16,39 @@ theme.onclick = () => {
   document.documentElement.className = themeLabel() ? 'dark' : 'light';
   themeLabel();
 };
+// A hidden demo or background tab must also stop work between observer callbacks.
+function watchVisibility(element, change, margin = 0) {
+  function check() {
+    if (document.hidden || !element.getClientRects().length) return change(false);
+    const r = element.getBoundingClientRect();
+    change(r.bottom > -margin && r.top < innerHeight + margin &&
+           r.left < innerWidth && r.right > 0 && r.width > 0 && r.height > 0);
+  }
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(check, {rootMargin: margin+'px', threshold:[0,0.00001]}).observe(element);
+  } else {
+    window.addEventListener('scroll',check,{passive:true});
+    window.addEventListener('resize',check);
+  }
+  document.addEventListener('visibilitychange',check);
+  document.addEventListener('demochange',check);
+  window.addEventListener('pageshow',check);
+  window.addEventListener('pagehide',()=>change(false));
+  check();
+  return check;
+}
+const movie = get('movie');
+const checkMovie = watchVisibility(movie, visible => {
+  if (!visible && !movie.paused) movie.pause();
+});
+movie.addEventListener('play',checkMovie);
 get('watch').onclick = () => {
-  const video = get('movie');
-  video.focus({preventScroll:true});
-  video.play().catch(() => {}); // Native controls remain available.
+  movie.scrollIntoView({block:'center'});
+  movie.focus({preventScroll:true});
+  movie.play().catch(() => {}); // Native controls remain available.
 };
 
-// The three links also work as ordinary anchors without JavaScript.
+// The links also work as ordinary anchors without JavaScript.
 const links = [...document.querySelectorAll('.choices a')];
 function selectPanel(selected) {
   for (const link of links) {
@@ -31,12 +57,13 @@ function selectPanel(selected) {
     if (panel.hidden) link.removeAttribute('aria-current');
     else link.setAttribute('aria-current','true');
   }
+  document.dispatchEvent(new Event('demochange'));
 }
 function readHash() {
   const link = links.find(a => a.hash === location.hash);
   if (link) {
     selectPanel(link);
-    get('playground').scrollIntoView();
+    document.querySelector('.choices').scrollIntoView();
   }
 }
 selectPanel(links[0]);
@@ -48,26 +75,106 @@ for (const link of links) {
     event.preventDefault();
     selectPanel(link);
     history.replaceState(null,'',link.hash);
-    get('playground').scrollIntoView({behavior:reduceMotion.matches?'instant':'smooth'});
+    if (link.getBoundingClientRect().bottom > innerHeight - 140) {
+      document.querySelector('.choices').scrollIntoView();
+    }
   };
 }
 
+let requested = false;
+// Watch the frame, not the lazy picture: the picture has no height until it has loaded.
+watchVisibility(get('still').parentElement, near => {
+  if (!near || requested) return;
+  requested = true;
+  get('load-state').textContent = 'Loading the interactive crown…';
+  const script = document.createElement('script');
+  script.src = 'viewer.js';
+  script.onerror = () => get('load-state').textContent = 'The interactive preview could not load.';
+  document.head.append(script);
+}, 240);
+
 // Weights per person in grams. Prices per pack in integer øre.
 // The examples are fixed locally. No model or shop service is contacted.
-const groceries = [
-  ['Tomatoes',350,2490,'tomato'], ['Carrots',500,1890,'carrot'],
-  ['Spinach',150,2290,'leaf'], ['Pasta',500,2450,'pasta'],
-  ['Potatoes',500,1690,'potato'], ['Cooked beans',240,1450,'beans']
-];
-const dinners = [
-  ['Tomato pasta', [150,0,50,100,0,0,50], 'Boil the pasta. Simmer the chopped tomatoes, wilt the spinach in the sauce and toss with the pasta.'],
-  ['Stuffed jackets', [100,0,0,0,250,120,0], 'Bake the potatoes until soft. Simmer the diced tomatoes with the beans and spoon into the split potatoes.'],
-  ['Carrot and spinach soup', [0,200,100,0,125,0,50], 'Simmer diced carrots and potatoes in water until tender. Stir in spinach, then blend.'],
-  ['Bean ragù', [200,100,0,100,0,120,0], 'Soften grated carrot in oil. Simmer with chopped tomatoes and beans until thick. Spoon over cooked pasta.'],
-  ['Crispy potato salad', [100,0,50,0,250,0,50], 'Roast potato wedges until crisp. Toss with sliced tomatoes and spinach.'],
-  ['Carrot fritters', [0,200,0,0,125,120,0], 'Grate the carrots and potato, squeeze dry and mix with mashed beans. Shape into patties and fry in oil until cooked through.'],
-  ['Garden pasta soup', [150,0,100,50,0,0,50], 'Simmer chopped tomatoes with water. Add pasta, cook until tender, then stir in the spinach.']
-];
+const groceries = {
+  chicken: ['Frozen chicken pieces', 400, 6890],
+  beef: ['Minced beef', 400, 6490],
+  salmon: ['Salmon fillets', 300, 7490],
+  cod: ['Cod fillets', 300, 5990],
+  tomato: ['Tomatoes', 350, 2490],
+  carrot: ['Carrots', 500, 1890],
+  leaf: ['Spinach', 150, 2290],
+  pasta: ['Pasta', 500, 2450],
+  potato: ['Potatoes', 500, 1690],
+  beans: ['Cooked beans', 240, 1450],
+  feta: ['Feta', 200, 2990],
+  tofu: ['Smoked tofu', 200, 3490]
+};
+const menus = {
+  Everything: [
+    ['Chicken traybake', {chicken:150, potato:200, carrot:100},
+      'Cut the potatoes and carrots into wedges. Toss in oil and roast until golden with the chicken. Cook the chicken through.'],
+    ['Salmon and spinach pasta', {salmon:150, pasta:90, leaf:75},
+      'Boil the pasta. Pan-fry the salmon until cooked through, flake it and fold into the pasta with wilted spinach and a splash of pasta water.'],
+    ['Beef ragù', {beef:120, tomato:175, carrot:75, pasta:100},
+      'Brown the mince in a pan. Add grated carrot and chopped tomatoes. Simmer until the beef is cooked through and the sauce thickens. Toss with cooked pasta.'],
+    ['Cottage pie', {beef:80, beans:60, carrot:75, potato:250},
+      'Soften diced carrot with the mince and cook through. Stir in the beans with a splash of water. Top with mashed potatoes and grill until golden.'],
+    ['Cod in tomato parcels', {cod:150, tomato:175, potato:150},
+      'Wrap the cod and sliced tomatoes in baking paper. Bake until the cod flakes easily and serve with boiled potatoes.'],
+    ['Chicken and bean soup', {chicken:50, beans:120, leaf:50, pasta:60},
+      'Simmer diced chicken in water with the pasta until both are cooked through. Stir in the beans and spinach and heat through.'],
+    ['Crispy potato cakes', {potato:150, beans:60, leaf:25, tomato:100},
+      'Mash boiled potatoes with the beans and chopped spinach. Shape into cakes and fry in a little oil until crisp. Serve with sliced tomatoes.']
+  ],
+  Fish: [
+    ['Salmon with crushed potatoes', {salmon:150, potato:200, leaf:75},
+      'Boil the potatoes, crush with a fork and fold in wilted spinach. Pan-fry the salmon until cooked through and serve on top.'],
+    ['Cod and tomato stew', {cod:150, tomato:175, beans:120},
+      'Simmer chopped tomatoes and beans with a little water. Nestle chunks of cod in the sauce and cook until they flake easily.'],
+    ['Salmon fishcakes', {salmon:100, potato:150, carrot:100},
+      'Flake cooked salmon into mashed potato. Shape into cakes, fry until crisp and serve with grated carrot.'],
+    ['Spinach pasta with cod', {cod:100, pasta:100, leaf:75, tomato:100},
+      'Simmer diced tomatoes with the cod until the fish flakes. Wilt the spinach in the sauce and spoon over boiled pasta.'],
+    ['Carrot and salmon soup', {salmon:100, carrot:150, potato:100},
+      'Simmer diced carrots and potatoes in water until soft. Blend, add diced salmon and simmer until cooked through.'],
+    ['Grilled cod and wedges', {cod:150, potato:200, tomato:100},
+      'Roast potato wedges in oil. Grill the cod with halved tomatoes until the fish flakes easily. Serve with the wedges.'],
+    ['Warm salmon and bean salad', {salmon:100, beans:120, leaf:50, tomato:75},
+      'Bake the salmon until cooked through. Warm the beans in a pan with chopped tomatoes. Toss with spinach and flakes of salmon.']
+  ],
+  Vegetarian: [
+    ['Baked feta pasta', {tomato:175, feta:75, pasta:100},
+      'Roast the tomatoes with the feta in a little oil. Crush together with a fork and stir through freshly boiled pasta.'],
+    ['Stuffed jackets', {potato:250, beans:120, leaf:50, feta:25},
+      'Bake the potatoes until soft. Warm the beans with the spinach and spoon into the split potatoes. Crumble the feta on top.'],
+    ['Carrot and spinach soup', {carrot:200, potato:125, leaf:75},
+      'Simmer diced carrots and potatoes in water until tender. Stir in the spinach, then blend.'],
+    ['Bean ragù', {tomato:175, carrot:100, beans:120, pasta:90},
+      'Soften grated carrot in oil. Simmer with chopped tomatoes and beans until thick. Spoon over cooked pasta.'],
+    ['Crispy potato salad', {potato:200, tomato:100, leaf:50, feta:50},
+      'Roast potato wedges until crisp. Toss with sliced tomatoes, spinach and crumbled feta.'],
+    ['Carrot fritters', {carrot:200, potato:125, beans:120},
+      'Grate the carrots and potato, squeeze dry and mix with mashed beans. Shape into patties and fry in oil until cooked through.'],
+    ['Spinach and feta pasta bake', {pasta:100, feta:50, leaf:50, tomato:150},
+      'Mix cooked pasta with wilted spinach and chopped tomatoes. Scatter over the feta and bake until golden.']
+  ],
+  Vegan: [
+    ['Smoked tofu hash', {tofu:100, potato:200, leaf:50},
+      'Fry diced boiled potatoes and cubes of tofu until crisp. Fold in the spinach and let it wilt.'],
+    ['Carrot and bean patties', {carrot:150, beans:120, tomato:100},
+      'Squeeze grated carrot dry and mix with mashed beans. Shape into patties and fry in oil. Serve with sliced tomatoes.'],
+    ['Tomato and spinach pasta', {tomato:150, leaf:50, pasta:100},
+      'Boil the pasta. Simmer chopped tomatoes, wilt the spinach in the sauce and toss with the pasta.'],
+    ['Tofu and carrot ribbons', {tofu:100, carrot:150, pasta:75},
+      'Peel the carrots into ribbons and stir-fry with strips of tofu. Add drained, cooked pasta with a little of its cooking water.'],
+    ['Bean and potato stew', {beans:120, potato:200, tomato:100},
+      'Simmer cubed potatoes and chopped tomatoes in water until tender. Stir in the beans and heat through.'],
+    ['Roast roots with tofu', {carrot:200, potato:100, tofu:100, leaf:50},
+      'Roast chunks of carrot and potato with torn tofu in a little oil until golden. Serve on a bed of spinach.'],
+    ['Garden pasta soup', {tomato:175, beans:120, pasta:75, leaf:75},
+      'Simmer chopped tomatoes with water. Add pasta, cook until tender, then stir in the beans and spinach and heat through.']
+  ]
+};
 const money = ore => (ore/100).toFixed(2);
 function showList(list) {
   get('shopping').hidden = !list;
@@ -85,84 +192,56 @@ function updateTotal() {
   get('total').value = money(remaining) + ' NOK';
 }
 get('items').onchange = updateTotal;
-function renderPlan(count, people, vegan) {
-  const products = groceries.concat([vegan ? ['Smoked tofu',200,3490,'tofu'] : ['Feta',200,2990,'feta']]);
-  const grams = products.map(() => 0);
+function renderPlan(count, people, menu) {
+  const grams = {};
   const recipes = get('recipes');
-  get('plan-title').textContent = (form.hasAttribute('aria-busy') ? 'Ready · ' : '') + count + (vegan ? ' vegan' : ' vegetarian') + ' dinners for ' + people;
+  get('plan-title').textContent = menu + ' · ' + count + ' dinners for ' + people;
   recipes.replaceChildren();
-  dinners.slice(0,count).forEach(([title, amounts, method], i) => {
+  menus[menu].slice(0,count).forEach(([title, amounts, method], i) => {
     const ingredients = [];
-    amounts.forEach((amount,j) => {
-      if (!amount) return;
-      grams[j] += amount * people;
-      ingredients.push(amount * people + ' g ' + products[j][0].toLowerCase());
-    });
-    if (amounts[6]) method += vegan ? ' Top with fried cubes of smoked tofu.' : ' Crumble feta on top.';
+    for (const [key, amount] of Object.entries(amounts)) {
+      grams[key] = (grams[key] || 0) + amount * people;
+      ingredients.push(amount * people + ' g ' + groceries[key][0].toLowerCase());
+    }
     const recipe = document.createElement('details');
-    recipe.innerHTML = '<summary>' + ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i] + ' · ' + title +
-      '</summary><p>For ' + people + ' · ' + ingredients.join(', ') + '.</p><p>' + method + '</p>';
+    const day = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i];
+    const icon = Object.keys(amounts)[0];
+    recipe.innerHTML = '<summary><img alt="" width="24" height="24" src="'+icon+'.png">' +
+      day + ' · ' + title + '</summary><p>For ' + people + ' · ' + ingredients.join(', ') +
+      '.</p><p>' + method + '</p>';
     recipes.append(recipe);
   });
   const items = get('items');
   items.replaceChildren();
-  products.forEach(([name,size,price,image],i) => {
-    const packs = Math.ceil(grams[i]/size);
-    if (!packs) return;
+  for (const [key, used] of Object.entries(grams)) {
+    const [name,size,price] = groceries[key];
+    const packs = Math.ceil(used / size);
+    const left = packs * size - used;
     const row = document.createElement('label');
     row.className = 'row';
-    row.innerHTML = '<input type="checkbox" value="'+ packs*price +'"><img alt="" width="30" height="30" src="'+ image +'.png">'+
-      '<span>'+name+'<small>'+packs+' × '+size+' g</small></span><b>'+money(packs*price)+'</b>';
+    row.innerHTML = '<input type="checkbox" value="'+ packs*price +'"><img alt="" width="30" height="30" src="'+ key +'.png">'+
+      '<span>'+name+'<small>'+packs+' × '+size+' g · '+ (left ? left+' g left' : 'all used') +'</small></span>'+
+      '<b>'+money(packs*price)+'<span class="sr"> NOK</span></b>';
     items.append(row);
-  });
+  }
   updateTotal();
-  showList(true);
+  get('plan-cost').textContent = get('total').value;
   get('result').hidden = false;
-  get('running').hidden = true;
-  get('status').textContent = count+' dinners for '+people+'. Shopping list and recipes ready.';
+  get('status').textContent = get('plan-title').textContent + '. Sample total ' + get('total').value;
 }
 const form = get('planner');
 function preferences() {
-  return [+get('days').value, +get('people').value, get('menu').value === 'Vegan'];
+  return [+get('days').value, +get('people').value, get('menu').value];
 }
+form.onchange = () => renderPlan(...preferences());
 renderPlan(...preferences());
 form.hidden = false;
 get('sample').hidden = true;
-form.onsubmit = async event => {
+form.onsubmit = event => {
   event.preventDefault();
-  if (form.hasAttribute('aria-busy')) return;
-  const [count,people,vegan] = preferences();
-  const stages = [
-    'Plan '+ count +' '+ (vegan?'vegan':'vegetarian') +' dinners for '+people,
-    'Share ingredients across meals',
-    'Match packs to sample shop prices',
-    'Write the shopping list and recipes'
-  ];
-  form.setAttribute('aria-busy','true');
-  form.querySelector('button').setAttribute('aria-disabled','true');
-  for (const select of form.querySelectorAll('select')) select.disabled = true;
-  get('result').hidden = true;
-  const run = get('running');
-  run.hidden = false;
-  const log = run.querySelector('ol');
-  log.replaceChildren();
-  if (!get('meals').hidden && run.getBoundingClientRect().bottom > innerHeight) {
-    run.scrollIntoView({block:'nearest', behavior:reduceMotion.matches?'instant':'smooth'});
-  }
-  for (const stage of stages) {
-    const li = document.createElement('li');
-    li.textContent = stage;
-    li.className = 'current';
-    log.append(li);
-    get('status').textContent = stage;
-    if (!reduceMotion.matches) await new Promise(resolve => setTimeout(resolve,590));
-    li.className = '';
-    li.textContent += ' ✓';
-  }
-  renderPlan(count,people,vegan);
-  form.removeAttribute('aria-busy');
-  form.querySelector('button').removeAttribute('aria-disabled');
-  for (const select of form.querySelectorAll('select')) select.disabled = false;
+  showList(true);
+  get('list-button').focus({preventScroll:true});
+  get('result').scrollIntoView({block:'nearest'});
 };
 
 const states = [
