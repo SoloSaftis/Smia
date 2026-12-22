@@ -23,6 +23,7 @@ import { Connections, modelSettings } from './connections.mjs';
 import { refreshServers } from './ais.mjs';
 import { AiService } from './aiservice.mjs';
 import { changeProject, look } from './workbench.mjs';
+import { modelBytes, models as models3d, openModel } from './models3d.mjs';
 import { change as changeHandbook, looked, refresh, show as showHandbook } from './handbook.mjs';
 import { changeInstall, state as installs, stopInstalls } from './install.mjs';
 import { edit as editFiles } from './editor.mjs';
@@ -216,6 +217,16 @@ const server = http.createServer(async (req, res) => {
       if (parts[2] === 'work') {
         if (req.method !== 'GET' && (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin)))) return send(res, 403, 'Forbidden');
         try { return send(res, 200, JSON.stringify(req.method === 'GET' ? await look(list.key, url.searchParams) : await changeProject(list.key, JSON.parse(await readBody(req)) ?? {})), 'application/json'); }
+        catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
+      }
+      if (parts[2] === '3d') { // the 3D page: its models, a model's bytes for the preview, and opening one in a program
+        if (req.method === 'GET') {
+          const name = url.searchParams.get('name');
+          if (name === null) { try { return send(res, 200, JSON.stringify(await models3d(list.key)), 'application/json'); } catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); } }
+          try { return send(res, 200, modelBytes(list.key, name), 'application/octet-stream'); } catch (error) { return send(res, 404, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
+        }
+        if (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin))) return send(res, 403, 'Forbidden');
+        try { return send(res, 200, JSON.stringify(await openModel(list.key, JSON.parse(await readBody(req)) ?? {})), 'application/json'); }
         catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
       }
       if (['edit', 'git'].includes(parts[2])) { // the Slate Editor and Branchlane pages: only our own page, also for reading

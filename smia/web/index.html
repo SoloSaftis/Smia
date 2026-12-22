@@ -24,6 +24,7 @@
 <script src="/app/workslate.js" defer></script>
 <script src="/app/market.js" defer></script>
 <script src="/app/files.js" defer></script>
+<script src="/app/models.js" defer></script>
 <script src="/app/tools.js" defer></script>
 <script src="/app/shell.js" defer></script>
 <script src="/app/tour.js" defer></script>
@@ -54,6 +55,7 @@
     <button type="button" data-view="work" aria-label="Files" title="Files, changes, earlier versions and results"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M10 12l-2 2.500 2 2.500M14 12l2 2.500-2 2.500"/></svg></button>
     <button type="button" data-view="code" aria-label="Slate Editor" title="Slate Editor: write and change the project's files"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M8 3v18M12 9l2.500 3L12 15M16 15h2.500"/></svg></button>
     <button type="button" data-view="git" aria-label="Branchlane" title="Branchlane: versions, branches and pull requests"><svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.500"/><circle cx="6" cy="19" r="2.500"/><circle cx="18" cy="8" r="2.500"/><path d="M6 7.500v9M18 10.500c0 4-5 4.500-9.500 6.500"/></svg></button>
+    <button type="button" data-view="models" aria-label="3D" title="3D: the project's models, shown here and opened in Blender or QymCAD"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10"/></svg></button>
     <button type="button" data-view="agents" aria-label="Agents" title="Agents"><svg viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2m16 0h2M15 13v2M9 13v2"/></svg></button>
     <button type="button" data-view="context" aria-label="Context" title="Context: what your AIs know"><svg viewBox="0 0 24 24"><path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button>
     <button type="button" data-view="memory" aria-label="AI memory" title="AI memory: what Claude and Codex remember, per project"><svg viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V6a3 3 0 0 0-3-2M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></svg></button>
@@ -87,6 +89,7 @@
     <section id="view-work" class="view" hidden></section>
     <section id="view-code" class="view tool" hidden></section>
     <section id="view-git" class="view tool" hidden></section>
+    <section id="view-models" class="view pad" hidden></section>
     <section id="view-ai" class="view pad" hidden></section>
     <section id="view-coordinator" class="view pad plainpage" hidden></section>
   </main>

@@ -26,6 +26,8 @@ const ENGINES = [
   ['unity', 'Unity', 'games', 'Games and 3D', 'https://unity.com/download', ['unity-editor'], ['-version'], () => newest(path.join(home, 'Unity/Hub/Editor'), /^\d/, 'Editor/Unity')],
   ['unreal', 'Unreal Engine', 'games', 'Games and 3D', 'https://www.unrealengine.com/linux', ['UnrealEditor'], null, () => ['UnrealEngine', 'Unreal'].map((d) => path.join(home, d, 'Engine/Binaries/Linux/UnrealEditor'))],
   ['blender', 'Blender', 'games', '3D models and films', 'https://www.blender.org/download', ['blender'], ['--version'], () => [], 'org.blender.Blender'],
+  // A window program (AppImage on Linux): starting it would open its window, so it is found by its file.
+  ['qymcad', 'QymCAD', 'games', 'CAD for machine parts and assemblies, with STEP and STL', 'https://github.com/QymIs-Tech/QymCAD/releases', [], null, () => [...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, process.platform === 'win32' ? 'qymcad.exe' : 'qymcad')), ...['Applications', '.local/opt', '.local/bin'].flatMap((d) => newest(path.join(home, d), /^qymcad.*\.AppImage$/i))]],
   ['git', 'Git', 'building', 'Keeps versions of your work', 'https://git-scm.com', ['git']],
   ['node', 'Node.js', 'building', 'JavaScript; Smia needs it', 'https://nodejs.org', ['node']],
   ['python', 'Python', 'building', 'Python programs', 'https://www.python.org', ['python3', 'python']],

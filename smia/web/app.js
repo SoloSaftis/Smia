@@ -1,7 +1,7 @@
 // Smia: one window around ToDoBoard. The same page runs in the browser and in the desktop app; the
 // board in the middle is ToDoBoard's own page, so both always show the same thing.
 (function () {
-  const $ = (id) => document.getElementById(id), VIEWS = ['board', 'agents', 'context', 'memory', 'workslate', 'helpers', 'plugins', 'mcp', 'ai', 'coordinator', 'work', 'code', 'git'];
+  const $ = (id) => document.getElementById(id), VIEWS = ['board', 'agents', 'context', 'memory', 'workslate', 'helpers', 'plugins', 'mcp', 'ai', 'coordinator', 'work', 'code', 'git', 'models'];
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   let problem = '', key = null, view = 'board', boards = [], docs = null, seen = null, saving = false;
   const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
@@ -73,7 +73,7 @@
     VIEWS.forEach((x) => { $('view-' + x).hidden = x !== view; });
     document.querySelectorAll('[data-view]').forEach((b) => { if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     if (view === 'ai') loadAi();
-    if (['plugins', 'mcp', 'context', 'memory', 'coordinator', 'workslate', 'helpers', 'work', 'code', 'git'].includes(view)) window.smia[view]?.load(); // files may have been changed in an editor
+    if (['plugins', 'mcp', 'context', 'memory', 'coordinator', 'workslate', 'helpers', 'work', 'code', 'git', 'models'].includes(view)) window.smia[view]?.load(); // files may have been changed in an editor
     paintProjects(); window.smia.shell?.project(); if (!$('chat').hidden) window.smia.chat?.show(key);
   }
   document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => page(b.dataset.view)));

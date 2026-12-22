@@ -311,3 +311,9 @@ option, optgroup { background: var(--card); color: var(--fg); }
   #view-workslate .preview { position: static; }
 }
 #view-helpers .progress { overflow-wrap: anywhere; } .manage-card .progress { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+/* The 3D page */
+canvas.model3d { display: block; width: 100%; height: min(60vh, 520px); border: 1px solid var(--line); border-radius: 8px; background: var(--card); touch-action: none; cursor: grab; }
+canvas.model3d:active { cursor: grabbing; }
+.models-list .row { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.models-list .row .grow { flex: 1; overflow-wrap: anywhere; }

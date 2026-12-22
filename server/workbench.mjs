@@ -31,10 +31,14 @@ export async function files(key) {
 }
 const IMAGE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 /// One file of the project, never one outside it, also not through a link.
-export function file(key, name) {
+export function projectFile(key, name) {
   const root = fs.realpathSync(folderOf(key)); let real; try { real = fs.realpathSync(path.join(root, String(name))); } catch { throw new Error('That file is gone'); }
   const inside = path.relative(root, real); if (!inside || inside.startsWith('..') || path.isAbsolute(inside) || /^\.git([\\/]|$)/.test(inside)) throw new Error('That is not a file of this project');
   const stat = fs.statSync(real); if (!stat.isFile()) throw new Error('That is not a file');
+  return { real, stat };
+}
+export function file(key, name) {
+  const { real, stat } = projectFile(key, name);
   const base = { name, bytes: stat.size, at: stat.mtime.toISOString() }, type = IMAGE[path.extname(real).slice(1).toLowerCase()];
   if (type) return stat.size > 8e6 ? { ...base, binary: true } : { ...base, image: `data:${type};base64,${fs.readFileSync(real).toString('base64')}` };
   const fd = fs.openSync(real, 'r'), buffer = Buffer.alloc(Math.min(stat.size, MAX_TEXT)); let n; try { n = fs.readSync(fd, buffer, 0, buffer.length, 0); } finally { fs.closeSync(fd); }
