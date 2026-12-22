@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smia: a local-first workbench for you and your AI agents</title>
+<meta name="description" content="Smia keeps your projects, task boards, AI agents and their context in one window on your own computer. Private by default, with a small local model as coordinator.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><img src="icon.svg" alt="" width="28" height="28">Smia</a>
+  <nav aria-label="On this page">
+    <a href="#what">What it does</a>
+    <a href="#private">Privacy</a>
+    <a href="#start">Get it</a>
+    <a href="https://github.com/SoloSaftis/Smia">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <p class="kicker">Version 0.1.0 · Linux · source-available</p>
+    <h1>One window for your projects<br>and the AIs that work on them.</h1>
+    <p class="lead">Smia is a local-first workbench. Your projects, their task boards, a chat with your agents, AI assistants with jobs, and everything they know about you, all on your own computer, all under your control.</p>
+    <p class="actions">
+      <a class="button main" href="https://github.com/SoloSaftis/Smia/releases/latest">Download for Linux</a>
+      <a class="button" href="https://github.com/SoloSaftis/Smia">See the source</a>
+    </p>
+    <figure class="shot">
+      <picture>
+        <source srcset="smia-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="smia-light.png" width="1440" height="900" alt="Smia with a made-up sample project: the task flow on the left, two agents at work and the board in the middle.">
+      </picture>
+      <figcaption>A made-up sample project. Smia follows your system's light or dark theme.</figcaption>
+    </figure>
+  </section>
+
+  <section id="what" class="band">
+    <h2>What it does</h2>
+    <div class="grid">
+      <article>
+        <h3>Projects and boards</h3>
+        <p>Every project keeps its tasks in its own file on your computer. Agents claim tasks, log what they did and attach proof; you look at the result and say yes.</p>
+      </article>
+      <article>
+        <h3>Your agents, side by side</h3>
+        <p>Chat with Claude Code, Codex, Gemini, Grok or a model on your own computer. They share the same board and tools, so you are not copying between windows.</p>
+      </article>
+      <article>
+        <h3>A coordinator on your computer</h3>
+        <p>A small local model fills in thin tasks, suggests the order and who does what, and checks results. It has its own wiki and rules, apart from any project.</p>
+      </article>
+      <article>
+        <h3>Context you control</h3>
+        <p>See what each AI gets for a project and roughly what it costs in tokens. Change the budgets, switch parts off, compact long chats, reset a project, with undo for 30 days.</p>
+      </article>
+      <article>
+        <h3>Assistants with jobs</h3>
+        <p>Give an assistant a job from a template. The meal planner plans a week, looks up prices and pictures in supported Norwegian and Swedish shops, and writes the shopping list and recipes.</p>
+      </article>
+      <article>
+        <h3>Tools built in</h3>
+        <p>Slate Editor for code and Branchlane for Git and pull requests live inside Smia. Containers with Podman or Docker and local model runtimes are there when you want them.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="private" class="split">
+    <div>
+      <h2>Private by default</h2>
+      <p>Smia runs on your computer and keeps your data there. It has no account and no cloud of its own.</p>
+    </div>
+    <ul class="checks">
+      <li>A job that has internet does not get your mail, folders, notes or conversation, unless you approve the exact words it may use.</li>
+      <li>Changes an assistant proposes wait for your yes, except in folders you lend it with write access.</li>
+      <li>Token counting and the coordinator can run on a local model, so that text never leaves your computer.</li>
+      <li>The source is open to read, so you can check all of this yourself.</li>
+    </ul>
+  </section>
+
+  <section id="start" class="band">
+    <h2>Get it</h2>
+    <ol class="steps">
+      <li><b>Download</b> <code>smia-0.1.0-linux-x86_64.tar.gz</code> from the <a href="https://github.com/SoloSaftis/Smia/releases/latest">latest release</a> and check it against <code>SHA256SUMS</code>.</li>
+      <li><b>Unpack it</b> and start <code>./smia-desktop</code> for the window, or run <code>node server/server.mjs</code> and open <code>http://127.0.0.1:47615/app</code> in your browser.</li>
+      <li><b>Follow the short tour.</b> Connect the AIs you use, start a project, and give it its first task.</li>
+    </ol>
+    <p class="muted">Needs Node.js 22 or newer. The desktop window needs GTK 3 and WebKitGTK 4.1. Podman or Docker, and a model runtime such as llama.cpp, Ollama or LM Studio, are optional. Tested on Linux; Windows and macOS are not tested yet.</p>
+  </section>
+
+  <section class="split">
+    <div>
+      <h2>Licence</h2>
+      <p>Smia is source-available under the Functional Source License (FSL-1.1-ALv2). You may use, change and share it for anything except a competing commercial product or service. Each version becomes Apache 2.0 two years after its release.</p>
+    </div>
+    <p class="actions end"><a class="button" href="https://github.com/SoloSaftis/Smia/blob/main/LICENSE.md">Read the licence</a></p>
+  </section>
+</main>
+
+<footer>
+  <p>Smia by SoloSaftis · <a href="https://github.com/SoloSaftis/Smia">GitHub</a> · <a href="https://github.com/SoloSaftis/Smia/issues">Report a problem</a></p>
+  <p class="muted">Claude Code, Codex, Gemini and Grok are names of their makers; Smia is not made by them.</p>
+</footer>
+</body>
+</html>
