@@ -87,7 +87,7 @@ export async function build(key, body = {}, { find = program } = {}) {
   const text = scriptOf(key, body), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smia-3d-'));
   try {
     fs.writeFileSync(path.join(tmp, 'model.sculta'), text);
-    const args = ['eval', '--no-fs', '--json', ...(body.scene ? ['--scene'] : []), '--out', 'model.stl', '--draw', 'drawing.svg', '--render', 'views.png', '--view', 'quad', '--size', '900', 'model.sculta'];
+    const args = ['eval', '--no-fs', '--json', ...(body.scene ? ['--scene'] : []), '--out', 'model.stl,model.glb', '--draw', 'drawing.svg', '--render', 'views.png', '--view', 'quad', '--size', '900', 'model.sculta'];
     const started = Date.now(), r = await run(p.program, args, tmp), ms = Date.now() - started;
     if (r.code === 'time') return { ok: false, error: 'Sculta took longer than ' + TIME / 1000 + ' seconds and was stopped.', ms };
     let j = null; try { j = JSON.parse(r.stdout); } catch { /* not JSON */ }
@@ -95,12 +95,12 @@ export async function build(key, body = {}, { find = program } = {}) {
     const parts = j.parts || {}, named = Object.keys(parts).filter((n) => !n.startsWith('_')), last = /only the last part \('([^']+)'\)/.exec(r.stderr)?.[1] ?? named.at(-1), shown = body.scene ? Object.values(parts) : [parts[last] ?? Object.values(parts).at(-1)].filter(Boolean);
     const lo = [0, 1, 2].map((k) => Math.min(...shown.map((s) => s.bbox_min?.[k] ?? 0))), hi = [0, 1, 2].map((k) => Math.max(...shown.map((s) => s.bbox_max?.[k] ?? 0)));
     const read = (f) => { const at = path.join(tmp, f); return fs.existsSync(at) && fs.statSync(at).size <= MAX_MODEL ? fs.readFileSync(at) : null; };
-    const stl = read('model.stl'), svg = read('drawing.svg'), png = read('views.png');
+    const stl = read('model.stl'), glb = read('model.glb'), svg = read('drawing.svg'), png = read('views.png');
     return {
       ok: true, ms, units: unitOf(text), part: body.scene ? '' : last || '', parts: Object.keys(parts).filter((n) => !n.startsWith('_')).length || Object.keys(parts).length,
       size: hi.map((h, k) => Math.round((h - lo[k]) * 1000) / 1000), tris: shown.reduce((s, x) => s + (x.tris || 0), 0), watertight: shown.every((x) => x.watertight),
       volume: shown.reduce((s, x) => s + (x.volume || 0), 0), warnings: (j.warnings || []).map(String).slice(0, 20), sizes: sizesOf(text),
-      stl: stl?.toString('base64') ?? null, drawing: svg?.toString('utf8') ?? null, views: png?.toString('base64') ?? null,
+      stl: stl?.toString('base64') ?? null, glb: glb?.toString('base64') ?? null, drawing: svg?.toString('utf8') ?? null, views: png?.toString('base64') ?? null,
     };
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

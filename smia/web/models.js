@@ -8,7 +8,7 @@
   const MODES = [['shaded', 'Shaded'], ['clay', 'Clay'], ['wire', 'Wire'], ['views', '4-View'], ['blueprint', 'Blueprint']], VIEWS = [['iso', 'Iso'], ['front', 'Front'], ['top', 'Top']];
   let data = null, wb = null, shown = null, note = '', bad = false, asked = 0, last = null, find = '';
   // The workbench: the script open now, the last build, and how it is shown.
-  let cur = null, tab = recall('smia-3d-tab') || 'chat', mode = 'shaded', scene = false, building = 0, timer = 0;
+  let cur = null, tab = recall('smia-3d-tab') || 'chat', mode = 'shaded', scene = true, building = 0, timer = 0;
   const cam = { yaw: 0.6, pitch: 0.45, zoom: 1 }; // from above, at an angle
   let talk = { list: [], id: '', chat: null, sending: false, note: '', poll: 0 };
   const api = (rest = '') => '/api/' + encodeURIComponent(window.smia.key()) + rest;
@@ -37,9 +37,34 @@
   /// Sculta and 3D printing keep Z up; the drawing keeps Y up.
   const zUp = (t) => { const o = new Float32Array(t.length); for (let i = 0; i < t.length; i += 3) { o[i] = t[i]; o[i + 1] = t[i + 2]; o[i + 2] = -t[i + 1]; } return o; };
   const bytesOf = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  /// A binary glTF: every part's triangles with its material's colour and metalness. Y is up already.
+  function glb(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); if (view.getUint32(0, true) !== 0x46546c67) throw new Error('Not a GLB file');
+    const jsonLength = view.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength))), binAt = 20 + jsonLength + 8;
+    const SIZES = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, TYPES = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array };
+    const access = (i) => { const a = json.accessors[i], bv = json.bufferViews[a.bufferView ?? 0], T = TYPES[a.componentType], n = a.count * SIZES[a.type], at = binAt + (bv.byteOffset || 0) + (a.byteOffset || 0); const copy = new Uint8Array(n * T.BYTES_PER_ELEMENT); copy.set(bytes.subarray(at, at + copy.length)); return new T(copy.buffer); };
+    const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+    const local = (n) => { if (n.matrix) return n.matrix; const [x, y, z, w] = n.rotation || [0, 0, 0, 1], [sx, sy, sz] = n.scale || [1, 1, 1], [tx, ty, tz] = n.translation || [0, 0, 0];
+      return [(1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0, 2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0, 2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0, tx, ty, tz, 1]; };
+    const tris = [], norms = [], colours = [], srgb = (v) => Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2);
+    function walk(i, parent) {
+      const n = json.nodes[i], m = mul(parent, local(n));
+      for (const p of json.meshes?.[n.mesh]?.primitives ?? []) {
+        if ((p.mode ?? 4) !== 4 || p.attributes?.POSITION === undefined) continue;
+        const pos = access(p.attributes.POSITION), nor = p.attributes.NORMAL !== undefined ? access(p.attributes.NORMAL) : null, idx = p.indices !== undefined ? access(p.indices) : Uint32Array.from({ length: pos.length / 3 }, (_, k) => k);
+        const mat = json.materials?.[p.material]?.pbrMetallicRoughness ?? {}, [r, g, b] = (mat.baseColorFactor ?? [0.8, 0.8, 0.8]).map(srgb), metal = mat.metallicFactor ?? 0;
+        for (const k of idx) { const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2]; tris.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]); colours.push(r, g, b, metal);
+          if (nor) { const a = nor[k * 3], c = nor[k * 3 + 1], e = nor[k * 3 + 2], nx = m[0] * a + m[4] * c + m[8] * e, ny = m[1] * a + m[5] * c + m[9] * e, nz = m[2] * a + m[6] * c + m[10] * e, l = Math.hypot(nx, ny, nz) || 1; norms.push(nx / l, ny / l, nz / l); } else norms.push(NaN, NaN, NaN); }
+      }
+      for (const c of n.children ?? []) walk(c, m);
+    }
+    const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    for (const i of json.scenes?.[json.scene ?? 0]?.nodes ?? json.nodes.map((_, k) => k)) walk(i, I);
+    return { tris: new Float32Array(tris), colours: new Float32Array(colours), normals: norms.some((n) => Number.isNaN(n)) ? null : new Float32Array(norms) };
+  }
 
   // ---- Drawing: one light from the eye, turned by dragging, zoomed by the wheel. Shaded, clay or wire.
-  function viewer(tris, camera = { yaw: 0.6, pitch: -0.5, zoom: 1 }, look = () => 'shaded') {
+  function viewer(tris, camera = { yaw: 0.6, pitch: -0.5, zoom: 1 }, look = () => 'shaded', colours = null, smooth = null) {
     const canvas = el('canvas', 'model3d'); canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'The model. Drag to turn it, use the wheel or + and − to come closer, the arrow keys to turn.'); canvas.tabIndex = 0;
     const gl = canvas.getContext?.('webgl'); if (!gl) return el('p', 'muted', 'This window cannot draw 3D. The 4-View and Blueprint still show, and the model opens in Blender or QymCAD.');
     let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -50,14 +75,16 @@
       const n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], l = Math.hypot(...n) || 1;
       for (let j = 0; j < 9; j++) normals[i + j] = n[j % 3] / l;
     }
+    const shade = smooth ?? normals; // the model's own smooth normals when it has them; wire edges still use the flat ones
     const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
     const program = (vs, fs) => { const p = gl.createProgram(); gl.attachShader(p, shader(gl.VERTEX_SHADER, vs)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); return p; };
-    const solid = program('attribute vec3 p;attribute vec3 n;uniform mat4 m;uniform float z;varying float l;void main(){vec4 q=m*vec4(p,1.0);gl_Position=vec4(q.xy*z,-q.z,1.0);vec3 d=normalize((m*vec4(n,0.0)).xyz*vec3(1.0,1.0,2.0));l=abs(dot(d,normalize(vec3(0.35,0.45,0.82))));}',
-      'precision mediump float;uniform vec3 c;uniform float s;varying float l;void main(){vec3 k=mix(c,vec3(1.0),0.15);gl_FragColor=vec4(k*(0.25+0.75*l)+vec3(pow(l,24.0)*s),1.0);}');
+    // Each point has its part's colour and metalness when the model has them; otherwise the page's colour.
+    const solid = program('attribute vec3 p;attribute vec3 n;attribute vec4 k;uniform mat4 m;uniform float z;varying float l;varying float f;varying vec4 col;void main(){vec4 q=m*vec4(p,1.0);gl_Position=vec4(q.xy*z,-q.z,1.0);vec3 d=normalize((m*vec4(n,0.0)).xyz*vec3(1.0,1.0,2.0));l=abs(dot(d,normalize(vec3(0.35,0.45,0.82))));f=abs(dot(d,normalize(vec3(-0.6,0.3,0.5))));col=k;}',
+      'precision mediump float;uniform vec3 c;uniform float s;uniform float own;varying float l;varying float f;varying vec4 col;void main(){vec3 k=own>0.5?col.rgb:mix(c,vec3(1.0),0.15);float metal=own>0.5?col.a:0.0;vec3 lit=k*(0.22+0.62*l+0.18*f);float shine=pow(l,mix(24.0,60.0,metal))*(s+metal*0.6);gl_FragColor=vec4(lit*(1.0+metal*0.25)+vec3(shine)*mix(vec3(1.0),k,metal*0.6),1.0);}');
     const flat = program('attribute vec3 p;uniform mat4 m;uniform float z;void main(){vec4 q=m*vec4(p,1.0);gl_Position=vec4(q.xy*z,-q.z,1.0);}', 'precision mediump float;uniform vec3 c;void main(){gl_FragColor=vec4(c,1.0);}');
     const buf = (d) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return b; };
-    const pos = buf(tris), nor = buf(normals); let edges = null, edgeCount = 0;
-    const attr = (prog, b, name) => { const a = gl.getAttribLocation(prog, name); if (a < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 0, 0); };
+    const pos = buf(tris), nor = buf(shade), tint = buf(colours ?? new Float32Array(tris.length / 3 * 4)); let edges = null, edgeCount = 0;
+    const attr = (prog, b, name, size = 3) => { const a = gl.getAttribLocation(prog, name); if (a < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, size, gl.FLOAT, false, 0, 0); };
     function wire() { // the model's real edges: outlines and creases, not the lines inside a flat face
       if (edges) return; const seen = new Map(), out = [], key = (i) => tris[i].toFixed(4) + ',' + tris[i + 1].toFixed(4) + ',' + tris[i + 2].toFixed(4);
       for (let i = 0; i < tris.length; i += 9) for (const [a, b] of [[0, 3], [3, 6], [6, 0]]) {
@@ -86,7 +113,7 @@
         gl.uniformMatrix4fv(gl.getUniformLocation(flat, 'm'), false, m); gl.uniform1f(gl.getUniformLocation(flat, 'z'), camera.zoom); gl.uniform3fv(gl.getUniformLocation(flat, 'c'), css('--act', 0x6aa0ff));
         gl.drawArrays(gl.LINES, 0, edgeCount); return;
       }
-      gl.useProgram(solid); attr(solid, pos, 'p'); attr(solid, nor, 'n');
+      gl.useProgram(solid); attr(solid, pos, 'p'); attr(solid, nor, 'n'); attr(solid, tint, 'k', 4); gl.uniform1f(gl.getUniformLocation(solid, 'own'), colours && how !== 'clay' ? 1 : 0);
       gl.uniformMatrix4fv(gl.getUniformLocation(solid, 'm'), false, m); gl.uniform1f(gl.getUniformLocation(solid, 'z'), camera.zoom);
       gl.uniform3fv(gl.getUniformLocation(solid, 'c'), how === 'clay' ? [0.66, 0.64, 0.6] : css('--act', 0x6aa0ff)); gl.uniform1f(gl.getUniformLocation(solid, 's'), how === 'clay' ? 0 : 0.35);
       gl.drawArrays(gl.TRIANGLES, 0, tris.length / 3);
@@ -123,7 +150,7 @@
   }
   async function build() {
     if (!cur || !wb?.sculta) return; const mine = ++building, text = cur.text; cur.busy = true; paintStats();
-    try { const r = await post(api('/3d'), { action: 'build', text, scene }); if (mine !== building) return; cur.result = r; cur.error = r.ok ? '' : r.error; if (r.ok && r.stl) { cur.tris = zUp(stl(bytesOf(r.stl))); cur.canvas = null; } }
+    try { const r = await post(api('/3d'), { action: 'build', text, scene }); if (mine !== building) return; cur.result = r; cur.error = r.ok ? '' : r.error; if (r.ok && (r.glb || r.stl)) { let m = null; try { m = r.glb ? glb(bytesOf(r.glb)) : null; } catch { m = null; } cur.tris = m?.tris.length ? m.tris : zUp(stl(bytesOf(r.stl))); cur.colours = m?.tris.length ? m.colours : null; cur.normals = m?.tris.length ? m.normals : null; cur.canvas = null; } }
     catch (e) { if (mine === building) cur.error = e.message; }
     if (mine === building) { cur.busy = false; paintView(); paintStats(); paintSizes(); }
   }
@@ -194,7 +221,7 @@
       const img = el('img', mode === 'blueprint' ? 'paper3d' : 'views3d'); img.src = src; img.alt = mode === 'views' ? 'The model from the front, the right, the top and at an angle' : 'A drawing of the model in three views'; v.replaceChildren(img); return;
     }
     if (!cur.tris) { v.replaceChildren(el('p', 'muted', r?.ok === false ? 'Nothing to show until the script builds.' : 'Building…')); return; }
-    cur.canvas ??= viewer(cur.tris, cam, () => mode); v.replaceChildren(cur.canvas); cur.canvas.redraw?.();
+    cur.canvas ??= viewer(cur.tris, cam, () => mode, cur.colours, cur.normals); v.replaceChildren(cur.canvas); cur.canvas.redraw?.();
   }
   function paintSizes() {
     const s = $('sizes3d'); if (!s || !cur) return; const sizes = cur.result?.sizes || [];
@@ -227,7 +254,7 @@
     if (ch?.busy) log.append(el('p', 'muted', 'Thinking…'));
     if (!ch?.messages?.length) {
       const tips = el('div', 'tips3d'); tips.append(el('p', 'muted', 'Try:'));
-      for (const t of ['Round the outer corners and make it 5 mm thicker', 'Add a slot for a cable, 6 mm wide', 'Turn it into a phone stand', 'A small box with a lid, 80 × 50 × 30 mm']) tips.append(button(t, () => { const a = $('ask3d'); if (a) { a.value = t; a.focus(); } }));
+      for (const t of ['Make it 10 mm taller and a little rounder', 'Add a row of small details along the top edge', 'Give it a second colour where it would look best', 'Start over: a small box with a lid, 80 × 50 × 30 mm']) tips.append(button(t, () => { const a = $('ask3d'); if (a) { a.value = t; a.focus(); } }));
       log.append(tips);
     }
     out.push(log);

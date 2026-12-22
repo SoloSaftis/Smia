@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moon Ferry</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #11172f; color: #fff4cb; font: 16px/1.4 system-ui; height: 100dvh; overflow: hidden }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none }
+  header { position: absolute; inset: 0 0 auto; padding: 14px; display: flex; justify-content: space-between; align-items: center; font-variant-numeric: tabular-nums }
+  section { position: absolute; inset: 24% 0 auto; text-align: center; pointer-events: none; text-shadow: 0 2px 5px #11172f; padding: 0 10px }
+  h1 { margin: 0; font: italic bold clamp(32px, 9vw, 68px)/1.1 Georgia, serif }
+  p { max-width: 30ch; margin: 12px auto }
+  button { pointer-events: auto; font: bold 15px system-ui; color: #162042; background: #ffdb87; border: 0; border-radius: 24px; padding: 10px 22px; cursor: pointer }
+  button:focus-visible { outline: 3px solid white; outline-offset: 3px }
+</style>
+<canvas aria-label="Steer the ferry with the arrow keys or drag it to catch falling stars."></canvas>
+<header><strong id="score">0 stars</strong><span id="time">30 s</span><button id="pause" hidden>Pause</button></header>
+<section><h1>Moon Ferry</h1><p>Catch as many stars as you can in 30 seconds. Use ← and → or drag the ferry.</p><button id="start">Set sail</button></section>
+<script>
+const $ = s => document.querySelector(s);
+const canvas = $('canvas'), pen = canvas.getContext('2d');
+const keys = new Set(), stars = [], sparks = [];
+let width, height, x = 0.5, target, score, left, next, last, playing = false, sound;
+function resize() {
+  const ratio = Math.min(2, devicePixelRatio);
+  width = innerWidth; height = innerHeight;
+  canvas.width = width * ratio; canvas.height = height * ratio;
+  pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+}
+addEventListener('resize', resize); resize();
+function aim(event) { target = event.clientX / width; }
+canvas.onpointerdown = event => { canvas.setPointerCapture(event.pointerId); aim(event); };
+canvas.onpointermove = event => { if (canvas.hasPointerCapture(event.pointerId)) aim(event); };
+addEventListener('keydown', event => {
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault(); keys.add(event.key); target = null;
+  }
+});
+addEventListener('keyup', event => keys.delete(event.key));
+addEventListener('blur', () => keys.clear());
+function pause() {
+  playing = false; $('section').hidden = false; $('#pause').hidden = true;
+  $('h1').textContent = left > 0 ? 'At anchor' : $('#score').textContent;
+  $('#start').textContent = left > 0 ? 'Resume' : 'Sail again';
+  $('#start').focus();
+}
+$('#pause').onclick = pause;
+document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
+$('#start').onclick = () => {
+  if (window.AudioContext) { sound ||= new AudioContext(); sound.resume(); }
+  if (!left) { score = next = stars.length = sparks.length = 0; left = 30; x = 0.5; target = null; }
+  playing = true; $('section').hidden = true; $('#pause').hidden = false; $('#pause').focus();
+};
+function catchStar(star) {
+  score++;
+  for (let i = 0; i < 14; i++) sparks.push({ x: star.x * width, y: star.y * height, vx: Math.cos(i * 2) * 85, vy: -Math.random() * 160, life: 0.55 });
+  if (!sound) return;
+  const note = sound.createOscillator(), gain = sound.createGain(), t = sound.currentTime;
+  note.frequency.value = [523, 659, 784, 988][score % 4];
+  gain.gain.setValueAtTime(0.09, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+  note.connect(gain).connect(sound.destination); note.start(); note.stop(t + 0.33);
+}
+function move(dt) {
+  left = Math.max(0, left - dt); next -= dt;
+  const direction = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
+  const speed = Math.min(1.1, 610 / width) * dt;
+  x += target == null ? direction * speed : Math.max(-speed, Math.min(speed, target - x));
+  x = Math.max(32 / width, Math.min(1 - 32 / width, x));
+  if (next <= 0) {
+    stars.push({ x: 0.08 + Math.random() * 0.84, y: -0.03, speed: 0.32 + Math.random() * 0.14 });
+    next = 0.38 + left / 65;
+  }
+  for (const star of stars) {
+    star.y += star.speed * dt;
+    if (Math.abs(star.y - 0.82) * height < 18 && Math.abs(star.x - x) * width < 42) {
+      catchStar(star); star.y = 2;
+    }
+  }
+  while (stars.length && stars[0].y > 1) stars.shift();
+  for (const p of sparks) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 320 * dt; p.life -= dt; }
+  while (sparks.length && sparks[0].life <= 0) sparks.shift();
+  $('#score').textContent = score + (score === 1 ? ' star' : ' stars');
+  $('#time').textContent = Math.ceil(left) + ' s';
+  if (!left) pause();
+}
+function disc(a, b, r, colour) {
+  pen.fillStyle = colour; pen.beginPath(); pen.arc(a, b, r, 0, Math.PI * 2); pen.fill();
+}
+function draw(time) {
+  if (playing) move(Math.min(0.05, (time - (last ?? time)) / 1000));
+  last = time;
+  const sky = pen.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, '#101634'); sky.addColorStop(0.75, '#886096'); sky.addColorStop(1, '#efa587');
+  pen.fillStyle = sky; pen.fillRect(0, 0, width, height);
+  for (let i = 1; i < 98; i++) disc(i * 79.7 % width, (i * i * 37 % 100) * height / 125, 0.9 + 0.4 * Math.sin(i + time / 900), '#fffaddaa');
+  disc(width * 0.78, height * 0.21, 42, '#fff4cb18'); disc(width * 0.78, height * 0.21, 30, '#fff4cb');
+  for (let i = 0; i < 2; i++) {
+    pen.fillStyle = i ? '#242749' : '#463968'; pen.beginPath(); pen.moveTo(0, height);
+    for (let a = 0; a <= width + 10; a += 10) pen.lineTo(a, height * (0.66 + 0.08 * i + 0.07 * Math.sin(a / 67 + i * 4) + 0.02 * Math.sin(a / 15)));
+    pen.lineTo(width, height); pen.fill();
+  }
+  pen.fillStyle = '#183859'; pen.fillRect(0, height * 0.82, width, height);
+  for (let i = 0; i < 64; i++) {
+    pen.fillStyle = i % 4 ? '#85dbed55' : '#eabe98aa';
+    pen.fillRect((width + i * 73 + 6 * Math.sin(time / 850 + i)) % width, height * (0.84 + i * 0.0025), 6 + i % 19, 1.5);
+  }
+  for (const star of stars) {
+    pen.save(); pen.translate(star.x * width, star.y * height); pen.rotate(time / 1200);
+    disc(0, 0, 17, '#ffcb6f38'); pen.fillStyle = '#ffe58a'; pen.beginPath();
+    for (let j = 0; j < 10; j++) { const r = j % 2 ? 5 : 13; pen.lineTo(r * Math.sin(j * Math.PI / 5), -r * Math.cos(j * Math.PI / 5)); }
+    pen.fill(); pen.restore();
+  }
+  pen.save(); pen.translate(x * width, height * 0.82 + Math.sin(time / 350) * 2);
+  pen.fillStyle = '#fff1c0'; pen.beginPath(); pen.moveTo(-23, -6); pen.lineTo(0, -41); pen.lineTo(0, -6); pen.fill();
+  pen.fillStyle = '#ff916d'; pen.beginPath(); pen.moveTo(-37, -2); pen.lineTo(37, -2); pen.lineTo(23, 12); pen.lineTo(-23, 12); pen.fill();
+  disc(16, -10, 6, '#ffe998'); pen.restore();
+  for (const p of sparks) disc(p.x, p.y, p.life * 6, '#ffeb93');
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</html>

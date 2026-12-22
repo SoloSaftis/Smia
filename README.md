@@ -1,6 +1,6 @@
 # Smia
 
-A local-first workbench for you and your AI agents, version 0.1.2. One window holds your projects and
+A local-first workbench for you and your AI agents, version 0.1.3. One window holds your projects and
 their task boards, a chat with your agents (Claude Code, Codex, or a small model on your own computer),
 AI assistants that run jobs for you in their own containers, and the tools they use.
 
@@ -29,6 +29,12 @@ AI assistants that run jobs for you in their own containers, and the tools they 
   watertight. The AI only proposes a script; you choose whether to use and save it. Export STL, OBJ, GLB, 3MF
   or STEP, or open models in Blender or QymCAD. Sculta is a separate program you install yourself (GPL-3.0);
   Smia runs it without file access. Under Engines, Smia also finds Godot, Rust and other build tools.
+- **Games.** Play a project's browser games live inside Smia (plain HTML5, Godot and Unity web builds), on
+  desktop or phone size, and ask your AI to change them. Each game runs on its own local address with no way
+  into Smia. Start from a small original game, open Godot projects in Godot and export them for the web.
+- **Bottom panel.** A terminal in the project's folder, what your AI is doing right now (write to it or stop it),
+  the problems Smia ran into and the board's log, all in one panel (Ctrl+`). The terminal is only yours: an
+  assistant never gets one.
 - **Your own menu.** Put the left menu's pages in the order you like and hide the ones you do not use
   (Settings › General).
 

@@ -23,7 +23,9 @@ import { Connections, modelSettings } from './connections.mjs';
 import { refreshServers } from './ais.mjs';
 import { AiService } from './aiservice.mjs';
 import { changeProject, look } from './workbench.mjs';
+import { games, changeGame } from './games.mjs';
 import { modelBytes, models as models3d, openModel } from './models3d.mjs';
+import { terminal } from './terminal.mjs';
 import { build as build3d, exportModel, readScript, save as save3d, workbench as workbench3d } from './sculpt.mjs';
 import { change as changeHandbook, looked, refresh, show as showHandbook } from './handbook.mjs';
 import { changeInstall, state as installs, stopInstalls } from './install.mjs';
@@ -219,6 +221,18 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'GET' && (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin)))) return send(res, 403, 'Forbidden');
         try { return send(res, 200, JSON.stringify(req.method === 'GET' ? await look(list.key, url.searchParams) : await changeProject(list.key, JSON.parse(await readBody(req)) ?? {})), 'application/json'); }
         catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
+      }
+      if (parts[2] === 'term') { // the bottom panel's terminal: the owner's shell, only for Smia's own page
+        if (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin))) return send(res, 403, 'Forbidden');
+        try { return send(res, 200, JSON.stringify(await terminal(list.key, JSON.parse(await readBody(req, 200000)) ?? {})), 'application/json'); }
+        catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
+      }
+      if (parts[2] === 'games') {
+        if (req.method !== 'GET' && (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin)))) return send(res, 403, 'Forbidden');
+        try {
+          const result = req.method === 'GET' ? await games(list.key) : await changeGame(list.key, JSON.parse(await readBody(req)) ?? {}, { port });
+          return send(res, 200, JSON.stringify(result), 'application/json');
+        } catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
       }
       if (parts[2] === '3d') { // the 3D page: its models, a model's bytes for the preview, and opening one in a program
         if (req.method === 'GET') {

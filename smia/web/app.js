@@ -1,7 +1,7 @@
 // Smia: one window around ToDoBoard. The same page runs in the browser and in the desktop app; the
 // board in the middle is ToDoBoard's own page, so both always show the same thing.
 (function () {
-  const $ = (id) => document.getElementById(id), VIEWS = ['board', 'agents', 'context', 'memory', 'workslate', 'helpers', 'plugins', 'mcp', 'ai', 'coordinator', 'work', 'code', 'git', 'models'];
+  const $ = (id) => document.getElementById(id), VIEWS = ['board', 'agents', 'context', 'memory', 'workslate', 'helpers', 'plugins', 'mcp', 'ai', 'coordinator', 'work', 'code', 'git', 'models', 'games'];
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   let problem = '', key = null, view = 'board', boards = [], docs = null, seen = null, saving = false;
   const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
@@ -68,12 +68,13 @@
   // ---- Which project and which part
   function go(k, v) {
     if (k !== key) { key = k; docs = null; seen = null; remember('smia-project', k); $('board').src = '/' + encodeURIComponent(k); paint(); pull(); }
+    if (view === 'games') window.smia.games?.close();
     view = VIEWS.includes(v) ? v : 'board'; remember('smia-view', view);
     if (!(view === 'helpers' && location.hash.startsWith('#' + key + '/helpers/')) && location.hash !== '#' + key + '/' + view) history.replaceState(null, '', '#' + key + '/' + view);
     VIEWS.forEach((x) => { $('view-' + x).hidden = x !== view; });
     document.querySelectorAll('[data-view]').forEach((b) => { if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     if (view === 'ai') loadAi();
-    if (['plugins', 'mcp', 'context', 'memory', 'coordinator', 'workslate', 'helpers', 'work', 'code', 'git', 'models'].includes(view)) window.smia[view]?.load(); // files may have been changed in an editor
+    if (['plugins', 'mcp', 'context', 'memory', 'coordinator', 'workslate', 'helpers', 'work', 'code', 'git', 'models', 'games'].includes(view)) window.smia[view]?.load(); // files may have been changed in an editor
     paintProjects(); window.smia.shell?.project(); if (!$('chat').hidden) window.smia.chat?.show(key);
   }
   document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => page(b.dataset.view)));
