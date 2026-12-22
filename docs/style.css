@@ -37,7 +37,7 @@ h3 { font-size: 19px; margin: 0 0 8px; }
 .button:focus-visible, .top a:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 
 .shot { margin: 56px auto 0; max-width: 1120px; }
-.shot img { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 24px 60px rgb(0 0 0 / .18); display: block; }
+.shot img, .shot video { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 24px 60px rgb(0 0 0 / .18); display: block; }
 .shot figcaption { margin-top: 12px; font-size: 14px; color: var(--muted); }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
@@ -64,3 +64,11 @@ footer p { margin: 4px 0; }
   .top nav a:not(:last-child) { display: none; }
   main > section { padding-block: 52px; }
 }
+
+/* The three things that set Smia apart */
+.big { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+.big article { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--green); border-radius: 14px; padding: 28px; }
+.big h3 { font-size: 22px; margin-bottom: 10px; }
+.big article p:last-child { margin: 0; color: var(--muted); }
+.tag { margin: 0 0 6px; color: var(--gold); font-weight: 700; font-size: 13px; letter-spacing: .05em; text-transform: uppercase; }
+h2.more { font-size: 22px; margin: 56px 0 18px; color: var(--muted); font-weight: 600; }

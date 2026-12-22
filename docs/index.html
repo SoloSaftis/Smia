@@ -23,47 +23,53 @@
 <main>
   <section class="hero">
     <p class="kicker">Version 0.1.0 · Linux · source-available</p>
-    <h1>One window for your projects<br>and the AIs that work on them.</h1>
-    <p class="lead">Smia is a local-first workbench. Your projects, their task boards, a chat with your agents, AI assistants with jobs, and everything they know about you, all on your own computer, all under your control.</p>
+    <h1>Watch your AIs build,<br>one task at a time.</h1>
+    <p class="lead">Smia is a local-first workbench for you and your AI agents. One coordinator keeps all your projects moving, the build tools are already inside, and you design the jobs your AI assistants do for you. All on your own computer, all under your control.</p>
     <p class="actions">
       <a class="button main" href="https://github.com/SoloSaftis/Smia/releases/latest">Download for Linux</a>
       <a class="button" href="https://github.com/SoloSaftis/Smia">See the source</a>
     </p>
     <figure class="shot">
-      <picture>
-        <source srcset="smia-dark.png" media="(prefers-color-scheme: dark)">
-        <img src="smia-light.png" width="1440" height="900" alt="Smia with a made-up sample project: the task flow on the left, two agents at work and the board in the middle.">
-      </picture>
-      <figcaption>A made-up sample project. Smia follows your system's light or dark theme.</figcaption>
+      <video id="demo" autoplay muted loop playsinline poster="smia-demo-poster.jpg" width="1280" height="800" aria-label="Smia with a made-up photo-app project: Claude and Codex claim tasks, log progress and finish them with proof, and the release flow chart fills in green box by box.">
+        <source src="smia-demo.webm" type="video/webm">
+        <source src="smia-demo.mp4" type="video/mp4">
+      </video>
+      <figcaption>Two agents working through a made-up project, sped up. Every step went through Smia's own board; the agents' steps were scripted for this recording.</figcaption>
     </figure>
   </section>
 
   <section id="what" class="band">
-    <h2>What it does</h2>
+    <h2>What makes Smia different</h2>
+    <div class="big">
+      <article>
+        <p class="tag">For all your projects</p>
+        <h3>One AI coordinator</h3>
+        <p>A small model on your own computer looks after every project at once. It fills in thin tasks, suggests the order and who does what, and checks the proof agents give when they finish. It keeps its own wiki and rules, apart from any project, and it only suggests: you decide.</p>
+      </article>
+      <article>
+        <p class="tag">Built in</p>
+        <h3>The build tools are already here</h3>
+        <p>Task boards with live flow charts, Slate Editor for code, Branchlane for Git and pull requests, and a chat with Claude Code, Codex, Gemini, Grok or a model of your own. Smia finds the build tools on your computer, such as Rust, Godot or Blender, and tells your agents what they can use.</p>
+      </article>
+      <article>
+        <p class="tag">Work slate</p>
+        <h3>Design the jobs your AI does</h3>
+        <p>Turn a routine into a job template and give it to an AI assistant that runs in its own container. The first one plans a week of meals and aims for almost no food waste, looks up live prices and pictures in supported Norwegian and Swedish shops, and writes the shopping list and a recipe for every meal.</p>
+      </article>
+    </div>
+    <h2 class="more">And everything around it</h2>
     <div class="grid">
       <article>
         <h3>Projects and boards</h3>
         <p>Every project keeps its tasks in its own file on your computer. Agents claim tasks, log what they did and attach proof; you look at the result and say yes.</p>
       </article>
       <article>
-        <h3>Your agents, side by side</h3>
-        <p>Chat with Claude Code, Codex, Gemini, Grok or a model on your own computer. They share the same board and tools, so you are not copying between windows.</p>
-      </article>
-      <article>
-        <h3>A coordinator on your computer</h3>
-        <p>A small local model fills in thin tasks, suggests the order and who does what, and checks results. It has its own wiki and rules, apart from any project.</p>
-      </article>
-      <article>
         <h3>Context you control</h3>
         <p>See what each AI gets for a project and roughly what it costs in tokens. Change the budgets, switch parts off, compact long chats, reset a project, with undo for 30 days.</p>
       </article>
       <article>
-        <h3>Assistants with jobs</h3>
-        <p>Give an assistant a job from a template. The meal planner plans a week, looks up prices and pictures in supported Norwegian and Swedish shops, and writes the shopping list and recipes.</p>
-      </article>
-      <article>
-        <h3>Tools built in</h3>
-        <p>Slate Editor for code and Branchlane for Git and pull requests live inside Smia. Containers with Podman or Docker and local model runtimes are there when you want them.</p>
+        <h3>Containers and local models</h3>
+        <p>Assistants run shut in with Podman or Docker. Run models yourself with llama.cpp, Ollama or LM Studio, and Smia shows them as connected.</p>
       </article>
     </div>
   </section>
@@ -104,5 +110,9 @@
   <p>Smia by SoloSaftis · <a href="https://github.com/SoloSaftis/Smia">GitHub</a> · <a href="https://github.com/SoloSaftis/Smia/issues">Report a problem</a></p>
   <p class="muted">Claude Code, Codex, Gemini and Grok are names of their makers; Smia is not made by them.</p>
 </footer>
+<script>
+  // Respect "reduce motion": show the still picture instead of the moving one.
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { const v = document.getElementById('demo'); v.removeAttribute('autoplay'); v.pause(); v.controls = true; }
+</script>
 </body>
 </html>

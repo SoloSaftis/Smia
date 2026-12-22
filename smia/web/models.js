@@ -99,7 +99,7 @@
     return out;
   }
   function paint() {
-    const out = [el('h1', null, '3D'), el('p', 'muted', 'The models in this project. STL and OBJ show here: drag to turn them, use the wheel to come closer. Blender is for modelling, scenes and films; QymCAD for machine parts, with STEP and exact sizes. Each opens in its own window.'), programs()];
+    const out = [el('h1', null, '3D'), el('p', 'muted', 'The models in this project. STL and OBJ show here: drag to turn them, use the wheel to come closer. Blender is for modelling, scenes and films; QymCAD for machine parts, with STEP and exact sizes. Each opens in its own window. Agents can also make models from short scripts with Sculta, which has no window: find it under Settings › Engines.'), programs()];
     if (!data) { out.push(note ? status() : el('p', 'muted', 'Looking…')); box.replaceChildren(...out); return; }
     if (shown) {
       out.push(el('h2', null, shown.name));
