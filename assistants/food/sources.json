@@ -1,0 +1,50 @@
+{
+  "_about": "Where the meal planner may look for food prices, per country. A starting list, not the answer: the AI checks each source itself (robots.txt, terms, a test search for three common foods) before using it, looks for more sources of its own for the owner's country, and keeps what it found in its work folder as found-sources.json. 'ready' means Smia already reads it directly; 'check' means the AI must check it first.",
+  "rules": [
+    "Find price sources for the owner's own country and place yourself: search for grocery price comparison sites, the online shops of the chains near the owner, and open price data. Start from the list below and add what you find.",
+    "Before using a source, read its robots.txt and terms. Never use a path that robots.txt disallows for all robots or for you, never log in, never pass a captcha or a paywall, and stop at the first 'too many requests' answer.",
+    "Prefer official or open APIs and public product pages. Look up at most one page a second and keep what you read for a day.",
+    "Test each source with three common foods (milk, eggs, bread in the owner's language). Keep it only if it gives today's price, pack size and, where it can, the product number (EAN) and a picture.",
+    "Compare the same basket across the sources to name the cheapest shop near the owner, and say how old each price is.",
+    "Never send the owner's address, name or plan to a source. Search with food words only."
+  ],
+  "countries": {
+    "no": [
+      { "name": "SPAR, MENY and Joker web shops", "url": "https://spar.no", "kind": "shop", "status": "ready" },
+      { "name": "Oda", "url": "https://oda.com", "kind": "shop", "status": "ready" },
+      { "name": "Kassalapp", "url": "https://kassal.app", "kind": "compare", "status": "ready", "note": "Prices from many chains by EAN; prices can be old, check the date." },
+      { "name": "Sjekkmat", "url": "https://www.sjekkmat.no", "kind": "compare", "status": "check", "note": "robots.txt allows search pages; not the price history." },
+      { "name": "Prisjakt, food and drink", "url": "https://www.prisjakt.no/category.php?k=1577", "kind": "compare", "status": "check" },
+      { "name": "Alle matpriser", "url": "https://allematpriser.no", "kind": "compare", "status": "check", "note": "robots.txt forbids its API and AI crawlers: read only what it allows, or leave it." },
+      { "name": "Sesum", "url": "https://www.sesum.no", "kind": "compare", "status": "check", "note": "Answered 'too many requests' at once when tested: go slowly or leave it." }
+    ],
+    "se": [
+      { "name": "Mathem", "url": "https://www.mathem.se", "kind": "shop", "status": "ready" },
+      { "name": "Matpriskollen", "url": "https://matpriskollen.se", "kind": "compare", "status": "check" },
+      { "name": "Matspar", "url": "https://www.matspar.se", "kind": "compare", "status": "check" },
+      { "name": "Prisjakt Sverige", "url": "https://www.prisjakt.nu", "kind": "compare", "status": "check" },
+      { "name": "ICA, Willys, Coop and Hemköp web shops", "url": "https://www.ica.se", "kind": "shop", "status": "check" }
+    ],
+    "dk": [
+      { "name": "Salling Group developer API (Netto, Føtex, Bilka)", "url": "https://developer.sallinggroup.com", "kind": "shop", "status": "check", "note": "Needs the owner's own free key." },
+      { "name": "Nemlig.com", "url": "https://www.nemlig.com", "kind": "shop", "status": "check" },
+      { "name": "eTilbudsavis (weekly offers)", "url": "https://etilbudsavis.dk", "kind": "offers", "status": "check" }
+    ],
+    "fi": [
+      { "name": "S-kaupat", "url": "https://www.s-kaupat.fi", "kind": "shop", "status": "check" },
+      { "name": "K-Ruoka", "url": "https://www.k-ruoka.fi", "kind": "shop", "status": "check" }
+    ],
+    "de": [
+      { "name": "REWE online shop", "url": "https://shop.rewe.de", "kind": "shop", "status": "check" },
+      { "name": "kaufDA (weekly offers)", "url": "https://www.kaufda.de", "kind": "offers", "status": "check" }
+    ],
+    "gb": [
+      { "name": "Trolley", "url": "https://www.trolley.co.uk", "kind": "compare", "status": "check" },
+      { "name": "Tesco, Sainsbury's, Asda and Aldi web shops", "url": "https://www.tesco.com/groceries", "kind": "shop", "status": "check" }
+    ],
+    "*": [
+      { "name": "Open Prices (Open Food Facts)", "url": "https://prices.openfoodfacts.org", "kind": "open-data", "status": "check", "note": "Open price data by EAN and shop, shared by people; mostly Europe, coverage varies." },
+      { "name": "Open Food Facts", "url": "https://world.openfoodfacts.org", "kind": "open-data", "status": "check", "note": "Product facts, pictures and nutrition by EAN; no prices." }
+    ]
+  }
+}

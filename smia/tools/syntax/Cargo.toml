@@ -1,0 +1,9 @@
+[package]
+name = "syntax"
+version = "0.1.0"
+edition = "2024"
+description = "Colours for code in many languages, one line at a time"
+publish = false
+
+[dependencies]
+serde_json = "1"

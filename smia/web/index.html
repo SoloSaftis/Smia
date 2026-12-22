@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; object-src 'none'; base-uri 'none'">
+<title>Smia</title>
+<link rel="icon" href="/app/icon.svg">
+<link rel="stylesheet" href="/app/app.css">
+<script src="/app/app.js" defer></script>
+<script src="/app/ais.js" defer></script>
+<script src="/app/syntax.js" defer></script>
+<script src="/app/voice.js" defer></script>
+<script src="/app/chat.js" defer></script>
+<script src="/app/mcp-apps.js" defer></script>
+<script src="/app/settings.js" defer></script>
+<script src="/app/projects.js" defer></script>
+<script src="/app/context.js" defer></script>
+<script src="/app/memory.js" defer></script>
+<script src="/app/coordinator.js" defer></script>
+<script src="/app/helper-page.js" defer></script>
+<script src="/app/helper-guide.js" defer></script>
+<script src="/app/helpers.js" defer></script>
+<script src="/app/workslate.js" defer></script>
+<script src="/app/market.js" defer></script>
+<script src="/app/files.js" defer></script>
+<script src="/app/tools.js" defer></script>
+<script src="/app/shell.js" defer></script>
+<script src="/app/tour.js" defer></script>
+</head>
+<body>
+<header class="title" id="title">
+  <div class="brand"><img src="/app/icon.svg" alt="" width="26" height="26"><b>Smia</b></div>
+  <button type="button" class="project" id="project-name" title="Choose a project"></button>
+  <span class="grow" data-drag></span>
+  <button type="button" class="switch" id="nonstop" role="switch" aria-checked="false" disabled>Non-stop<i aria-hidden="true"></i></button>
+  <button type="button" class="plain" id="pause" aria-pressed="false" disabled>Pause</button>
+  <select id="ai-pick" aria-label="AI for new chats" title="Which AI answers new chats"></select>
+  <div class="seg" role="group" aria-label="How much is shown" id="mode"><button type="button" data-mode="simple" title="Projects, chat and the board">Simple</button><button type="button" data-mode="advanced" title="Every tool, file and log">Advanced</button></div>
+  <button type="button" class="icon" id="find" aria-label="Find anything (Ctrl+K)" title="Find anything: Ctrl+K"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
+  <button type="button" class="icon" id="help" aria-label="Help" title="Help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9a2.500 2.500 0 1 1 3.500 2.300c-.7.4-1 .9-1 1.700M12 16.500v.1"/></svg></button>
+  <div class="win" id="win" hidden>
+    <button type="button" data-win="minimize" aria-label="Minimize"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button type="button" data-win="maximize" aria-label="Maximize"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg></button>
+    <button type="button" data-win="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+</header>
+<div class="body" id="body">
+  <nav class="rail" aria-label="Parts of Smia">
+    <button type="button" id="toggle-projects" aria-label="Projects" title="Projects" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+    <button type="button" id="toggle-chat" aria-label="Chat" title="Chat with an agent" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5M9 11h7M9 14.5h4"/></svg></button>
+    <span class="rail-gap" aria-hidden="true"></span>
+    <button type="button" data-view="board" aria-label="ToDoBoard" title="ToDoBoard"><svg viewBox="0 0 24 24"><path d="m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/></svg></button>
+    <button type="button" data-view="work" aria-label="Files" title="Files, changes, earlier versions and results"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M10 12l-2 2.500 2 2.500M14 12l2 2.500-2 2.500"/></svg></button>
+    <button type="button" data-view="code" aria-label="Slate Editor" title="Slate Editor: write and change the project's files"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M8 3v18M12 9l2.500 3L12 15M16 15h2.500"/></svg></button>
+    <button type="button" data-view="git" aria-label="Branchlane" title="Branchlane: versions, branches and pull requests"><svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.500"/><circle cx="6" cy="19" r="2.500"/><circle cx="18" cy="8" r="2.500"/><path d="M6 7.500v9M18 10.500c0 4-5 4.500-9.500 6.500"/></svg></button>
+    <button type="button" data-view="agents" aria-label="Agents" title="Agents"><svg viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2m16 0h2M15 13v2M9 13v2"/></svg></button>
+    <button type="button" data-view="context" aria-label="Context" title="Context: what your AIs know"><svg viewBox="0 0 24 24"><path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button>
+    <button type="button" data-view="memory" aria-label="AI memory" title="AI memory: what Claude and Codex remember, per project"><svg viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V6a3 3 0 0 0-3-2M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></svg></button>
+    <button type="button" data-view="workslate" aria-label="Work slate" title="Work slate"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1" fill="var(--side)"/><path d="M8 10h8M8 14h5M8 18h3"/></svg></button>
+    <button type="button" data-view="helpers" aria-label="AI assistants" title="AI assistants"><svg viewBox="0 0 24 24"><path d="M12 2l1.8 4.700L18.500 8.500l-4.700 1.800L12 15l-1.800-4.700L5.500 8.500l4.700-1.800zM3 17h18v4H3zM7 17v4M17 17v4"/></svg><i id="helper-news" hidden></i></button>
+    <button type="button" data-view="plugins" aria-label="Plugins" title="Plugins: new skills for Claude Code"><svg viewBox="0 0 24 24"><path d="M19.4 7.9c-.1.3 0 .7.3 1l1.5 1.5a2.4 2.4 0 0 1 0 3.4l-1.6 1.6a1 1 0 0 1-.9.3c-.5-.1-.8-.5-1-1a2.5 2.5 0 1 0-3.2 3.2c.5.2.9.5 1 1a1 1 0 0 1-.3.9l-1.6 1.6a2.4 2.4 0 0 1-3.4 0l-1.6-1.6a1 1 0 0 0-.9-.3c-.5.1-.8.5-1 1a2.5 2.5 0 1 1-3.2-3.2c.5-.2.9-.5 1-1a1 1 0 0 0-.3-.9l-1.6-1.6a2.4 2.4 0 0 1 0-3.4l1.6-1.6a1 1 0 0 1 .9-.3c.5.1.8.5 1 1a2.5 2.5 0 1 0 3.2-3.2c-.5-.2-.9-.5-1-1a1 1 0 0 1 .3-.9l1.6-1.6a2.4 2.4 0 0 1 3.4 0l1.6 1.6c.2.2.6.3.9.3.5-.1.8-.5 1-1a2.5 2.5 0 1 1 3.2 3.2c-.5.2-.9.5-1 1Z"/></svg></button>
+    <button type="button" data-view="mcp" aria-label="MCP servers" title="MCP servers: new things any AI can do"><svg viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3"/></svg></button>
+    <button type="button" data-view="ai" aria-label="Coordinator AI" title="Coordinator AI"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg></button>
+    <button type="button" data-view="coordinator" aria-label="Coordinator" title="Coordinator: its rules, budget and own wiki, outside every project"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.500"/><circle cx="5" cy="19" r="2.500"/><circle cx="19" cy="19" r="2.500"/><path d="M12 7.500v4M12 11.500 6.500 17M12 11.500l5.500 5.500"/></svg></button>
+    <span class="grow"></span>
+    <button type="button" id="toggle-left" aria-label="Show or hide the left panel" title="Left panel"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button>
+    <button type="button" id="toggle-right" aria-label="Show or hide the right panel: what waits for you" title="Right panel: For you"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button>
+    <button type="button" id="open-settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.5 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2"/></svg></button>
+  </nav>
+  <aside class="chat" id="chat" aria-label="Chat" hidden></aside>
+  <aside class="left" id="left" aria-label="Projects" hidden>
+    <div class="left-head"><h2>Projects <span class="count" id="project-count"></span></h2><button type="button" id="new-project">+ New</button></div>
+    <input type="search" id="project-filter" placeholder="Filter…" aria-label="Filter projects">
+    <div id="projects"></div>
+  </aside>
+  <main>
+    <p class="offline" id="offline" role="status" hidden>The board server does not answer. Trying again…</p>
+    <section id="view-board" class="view"><iframe id="board" title="ToDoBoard"></iframe></section>
+    <section id="view-agents" class="view pad" hidden><h1>Agents</h1><p class="muted" id="agents-line" role="status"></p><div id="agents"></div><h2>Latest work</h2><div id="work"></div></section>
+    <section id="view-context" class="view pad plainpage" hidden></section>
+    <section id="view-memory" class="view pad plainpage" hidden></section>
+    <section id="view-workslate" class="view pad" hidden></section>
+    <section id="view-helpers" class="view pad" hidden></section>
+    <section id="view-plugins" class="view pad market" hidden></section>
+    <section id="view-mcp" class="view pad market" hidden></section>
+    <section id="view-work" class="view" hidden></section>
+    <section id="view-code" class="view tool" hidden></section>
+    <section id="view-git" class="view tool" hidden></section>
+    <section id="view-ai" class="view pad" hidden></section>
+    <section id="view-coordinator" class="view pad plainpage" hidden></section>
+  </main>
+  <aside class="right" id="right" aria-label="This project and what waits for you">
+    <div id="project-card"></div>
+    <h2>For you <span class="count" id="you-count"></span></h2>
+    <div id="you"></div>
+  </aside>
+</div>
+<dialog id="settings" aria-label="Settings">
+  <div class="settings-head"><h1>Settings</h1><button type="button" id="close-settings" aria-label="Close settings"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="settings-main"><nav id="settings-nav" aria-label="Settings by subject"></nav><div id="settings-pane"></div></div>
+</dialog>
+<dialog id="start" aria-label="New project">
+  <div class="settings-head"><h1>New project</h1><button type="button" id="close-start" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <form id="start-form"></form>
+</dialog>
+<dialog id="palette" aria-label="Find anything"><input type="search" id="palette-text" placeholder="Find a page, project, task, file or action…" aria-label="Find anything" role="combobox" aria-controls="palette-list" aria-expanded="true" autocomplete="off"><div id="palette-list" role="listbox" aria-label="Found"></div></dialog>
+<dialog id="help-box" aria-label="Help"><div class="settings-head"><h1>Help</h1><button type="button" id="close-help" aria-label="Close help"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div id="help-text"></div></dialog>
+</body>
+</html>

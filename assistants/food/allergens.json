@@ -1,0 +1,16 @@
+{
+ "gluten": "gluten|hvete|kveite?mel|vete|wheat|\\bbygg\\b(?!\\s+(?:opp|lag|videre))|byggryn|byggmel|perlebygg|kornmalt|barley|rug|råg|rye|havre|\\boat|spelt|dinkel|durum|semolina|triticale|br[øö]d|bread|pasta|wrap|tortilla|couscous|bulgur|nudler|nudlar|noodle|müsli",
+ "crustaceans": "kreps|kräft|skalldyr|skaldjur|crustace|shrimp|prawn|reke|räk|krabb|crab|lobster|hummer|krill|scampi",
+ "egg": "(?<!l)egg|(?:hel|speil|vaktel)egg|(?<!l)ägg|(?:hel|spegel|vaktel)ägg|albumin|lysozym|majones|majonnäs|mayonnaise",
+ "fish": "fisk|fish|laks|lax|salmon|torsk|\\bcod\\b|makrell|makrill|mackerel|tunfisk|tonfisk|tuna|ansjos|ansjovis|anchov|sild|\\bsill|sill\\b|herring|ørret|öring|trout|sei\\b|kveite|hyse|kolja|haddock|sardin|pollock|hake\\b|kaviar|caviar",
+ "peanuts": "pean|jordn[øö]t|groundnut|arachis",
+ "soy": "soy|soja|soya|tofu|edamame|tempeh",
+ "milk": "melk|mjølk|mjölk|milk|myse|vassle|whey|kasein|casein|laktos|lactos|fløte|grädde|rømme|smør|smör|butter|cream|cheese|\\bost|(?<![mclhpr])ost(?:er|en)?\\b|kremost|smøreost|norvegia|jarlsberg|gouda|brie\\b|cheddar|camembert|halloumi|emmental|edamer|\\bprim\\b|ostekake|cheesecake|hvitost|gulost|yogh?urt|joghurt|kvarg|skyr|kefir|mozzarella|parmesan|feta|ricotta|kesam|gräddfil",
+ "nuts": "nøtt|nötter|nötspår|nötprotein|\\bnöt\\b|\\bnuts?\\b|mand[e]?l|almond|hassel|hazel|walnut|valn[øö]|cashew|pek[aá]n|pecan|pista|macadam|makadam|paran[øö]|brazil nut|marsipan|marzipan|notter|nøtter|nøtte|nötcreme",
+ "celery": "selleri|celery|celeriac",
+ "mustard": "sennep|senap|mustard",
+ "sesame": "sesam|tahin",
+ "sulphites": "sulfitt?|sulphite|sulfite|svoveldioksid|svaveldioxid|sul(?:ph|f)ur dioxide|\\be\\s*22[0-8]\\b",
+ "lupin": "lupin",
+ "molluscs": "mollus|bl[øö]tdyr|blötdjur|musling|mussl|mussel|skjell|[øo]sters|oyster|squid|blekksprut|bläckfisk|octopus|clam|snegl|snäcka|snail|scallop|calamari|blotdyr"
+}

@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": { "type": "string", "enum": ["pass", "fail"] },
+    "report": { "type": "string", "minLength": 15, "maxLength": 600 }
+  },
+  "required": ["verdict","report"],
+  "additionalProperties": false
+}

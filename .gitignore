@@ -1,0 +1,7 @@
+.smia-draft
+projects.json
+node_modules/
+target/
+__pycache__/
+*.pyc
+.todo/

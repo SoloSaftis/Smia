@@ -1,0 +1,9 @@
+[package]
+name = "look"
+version = "0.1.0"
+edition = "2024"
+description = "Smia's colours, letters and spacing for its tools"
+publish = false
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow"] }
