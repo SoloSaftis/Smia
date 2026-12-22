@@ -410,3 +410,6 @@ form.ask3d { display: flex; flex-direction: column; gap: 6px; } form.ask3d texta
   .game-screen { min-height: 55vh; }
   .game-log { flex: auto; }
 }
+
+/* Agent office */
+.office { margin: 4px 0 6px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); } .office canvas { display: block; } .office canvas:focus-visible { outline: 2px solid var(--act); outline-offset: -2px; } .office-tip { margin: 4px 10px 6px; font-size: 12px; }

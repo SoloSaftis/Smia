@@ -1,6 +1,6 @@
 # Smia
 
-A local-first workbench for you and your AI agents, version 0.1.3. One window holds your projects and
+A local-first workbench for you and your AI agents, version 0.1.4. One window holds your projects and
 their task boards, a chat with your agents (Claude Code, Codex, or a small model on your own computer),
 AI assistants that run jobs for you in their own containers, and the tools they use.
 
@@ -32,6 +32,9 @@ AI assistants that run jobs for you in their own containers, and the tools they 
 - **Games.** Play a project's browser games live inside Smia (plain HTML5, Godot and Unity web builds), on
   desktop or phone size, and ask your AI to change them. Each game runs on its own local address with no way
   into Smia. Start from a small original game, open Godot projects in Godot and export them for the web.
+- **Agent office.** On the Agents page, watch your AI agents at work in a little office: at their desks with what
+  they said last, off to the arcade when they have been quiet too long, hand up when they wait for you, and confetti
+  when they finish. Click one to open its task.
 - **Bottom panel.** A terminal in the project's folder, what your AI is doing right now (write to it or stop it),
   the problems Smia ran into and the board's log, all in one panel (Ctrl+`). The terminal is only yours: an
   assistant never gets one.

@@ -30,6 +30,7 @@
 <script src="/app/tools.js" defer></script>
 <script src="/app/shell.js" defer></script>
 <script src="/app/panel.js" defer></script>
+<script src="/app/office.js" defer></script>
 <script src="/app/tour.js" defer></script>
 </head>
 <body>
@@ -84,7 +85,7 @@
   <main>
     <p class="offline" id="offline" role="status" hidden>The board server does not answer. Trying again…</p>
     <section id="view-board" class="view"><iframe id="board" title="ToDoBoard"></iframe></section>
-    <section id="view-agents" class="view pad" hidden><h1>Agents</h1><p class="muted" id="agents-line" role="status"></p><div id="agents"></div><h2>Latest work</h2><div id="work"></div></section>
+    <section id="view-agents" class="view pad" hidden><h1>Agents</h1><div id="office" class="office"></div><p class="muted" id="agents-line" role="status"></p><div id="agents"></div><h2>Latest work</h2><div id="work"></div></section>
     <section id="view-context" class="view pad plainpage" hidden></section>
     <section id="view-memory" class="view pad plainpage" hidden></section>
     <section id="view-workslate" class="view pad" hidden></section>

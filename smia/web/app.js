@@ -136,6 +136,7 @@
     for (const [, head, text, id] of list) { const c = el('button', 'card'); c.type = 'button'; c.append(el('b', null, head), el('p', null, text)); c.addEventListener('click', () => head.startsWith('Tool: ') ? (go(key, 'mcp'), window.smia.mcp.open('project')) : head.startsWith('Assistant · ') ? (go(key, 'helpers'), window.smia.helpers.show(id)) : task(id)); box.append(c); }
     window.smia.shell?.tick();
     // Agents
+    window.smia.office?.update(all); // the agent office above the cards
     const busy = all.filter(live), agents = $('agents'); agents.className = 'cards'; agents.replaceChildren();
     $('agents-line').textContent = busy.length ? busy.length + (busy.length === 1 ? ' agent has a task.' : ' agents have a task.') : 'No agent is working right now.';
     for (const r of busy) { const c = el('div', 'card'), b = el('b'); b.append(el('span', 'live'), document.createTextNode(r.claim.by)); c.append(b, el('p', null, no(r) + ' ' + r.title + (r.system ? ' (' + r.system + ')' : '')), el('p', 'muted', 'Since ' + clock(r.claim.at)));
