@@ -97,6 +97,22 @@
     if (voice.present) out.push(option('Delete voice', 'Remove downloaded voices, listening models and voice settings.', twice('Delete', () => loadVoice({ action: 'delete' }))));
     return out;
   }
+  // The left menu: each page in the owner's order, and whether it shows.
+  function railOptions() {
+    const r = window.smia.rail; if (!r) return [];
+    const list = r.list(), box = el('ol', 'rail-order'); box.setAttribute('aria-label', 'The pages in the left menu, in order');
+    list.forEach((it, i) => {
+      const row = el('li'), up = button('↑', () => { r.move(it.id, -1); paint(); focusOn(it.id, 'up'); }), down = button('↓', () => { r.move(it.id, 1); paint(); focusOn(it.id, 'down'); });
+      up.setAttribute('aria-label', 'Move ' + it.label + ' up'); down.setAttribute('aria-label', 'Move ' + it.label + ' down'); up.disabled = i === 0; down.disabled = i === list.length - 1; up.dataset.rail = it.id + ':up'; down.dataset.rail = it.id + ':down';
+      const shown = sw('Show ' + it.label, it.shown, (on) => { r.show(it.id, on); paint(); document.querySelector(`[data-rail="${it.id}:show"]`)?.focus(); }); shown.setAttribute('aria-label', 'Show ' + it.label); shown.dataset.rail = it.id + ':show';
+      row.append(el('span', it.shown ? 'name' : 'name muted', it.label), up, down, shown);
+      box.append(row);
+    });
+    const out = [option('Left menu', 'Put the pages in the order you like and hide the ones you do not use. Hidden pages stay one search away: Ctrl+K.', box)];
+    if (r.changed()) { const b = el('div', 'btns'); b.append(button('Back to the usual menu', () => { r.reset(); paint(); })); out.push(b); }
+    return out;
+  }
+  const focusOn = (id, dir) => { const b = document.querySelector(`[data-rail="${id}:${dir}"]`); (b && !b.disabled ? b : document.querySelector(`[data-rail="${id}:${dir === 'up' ? 'down' : 'up'}"]`))?.focus(); };
   const PAINT = {
     apps: () => window.smia.mcpApps.page(info, { option, choose, seg, save, paint }),
     voice: voiceOptions,
@@ -106,6 +122,7 @@
         ...(info ? [option('New projects go in', 'Empty: Smia chooses the usual place.', typed('New projects go in', info.settings.projectsFolder, 'Found by itself', (v) => save({ projectsFolder: v })))] : []),
         option('Left panel', 'Projects or the chat; both open in the same place.', choose('Left panel', window.smia.side(), [['projects', 'Projects'], ['chat', 'Chat'], ['', 'Hidden']], (v) => { window.smia.showSide(v); paint(); })),
         option('Right panel', 'What waits for you.', sw('For you', !document.body.classList.contains('no-right'), (on) => { document.body.classList.toggle('no-right', !on); remember('smia-right', on ? '1' : '0'); paint(); })),
+        ...railOptions(),
         option('Walk-through at the start', 'A short tour of Smia\'s parts every time it starts.', sw('Walk-through at the start', window.smia.tour.wanted(), (on) => { window.smia.tour.want(on); paint(); }))];
     },
     connect() {

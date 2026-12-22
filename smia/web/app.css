@@ -317,3 +317,9 @@ canvas.model3d { display: block; width: 100%; height: min(60vh, 520px); border: 
 canvas.model3d:active { cursor: grabbing; }
 .models-list .row { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .models-list .row .grow { flex: 1; overflow-wrap: anywhere; }
+
+/* Settings › General: the left menu's order */
+ol.rail-order { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; min-width: 280px; }
+ol.rail-order li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+ol.rail-order .name { flex: 1; }
+ol.rail-order button:not(.switch) { min-width: 30px; padding: 2px 8px; }

@@ -1,6 +1,6 @@
 # Smia
 
-A local-first workbench for you and your AI agents, version 0.1.0. One window holds your projects and
+A local-first workbench for you and your AI agents, version 0.1.1. One window holds your projects and
 their task boards, a chat with your agents (Claude Code, Codex, or a small model on your own computer),
 AI assistants that run jobs for you in their own containers, and the tools they use.
 
@@ -24,6 +24,10 @@ AI assistants that run jobs for you in their own containers, and the tools they 
   your conversation) unless you approve the exact words, and changes an assistant proposes wait for your yes,
   except in folders you lend it with write access.
 - **Slate Editor and Branchlane** are built in, for code and for Git.
+- **3D.** A page for the project's models: turn STL and OBJ models in Smia, or open them in Blender or
+  QymCAD. Under Engines, Smia also finds Sculta, Godot, Rust and other build tools on your computer.
+- **Your own menu.** Put the left menu's pages in the order you like and hide the ones you do not use
+  (Settings › General).
 
 ## Start
 

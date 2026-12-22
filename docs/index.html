@@ -1,118 +1,209 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en-GB">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Smia: a local-first workbench for you and your AI agents</title>
-<meta name="description" content="Smia keeps your projects, task boards, AI agents and their context in one window on your own computer. Private by default, with a small local model as coordinator.">
-<meta name="color-scheme" content="light dark">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Smia is a local-first AI workbench. Try a meal planner, turn a 3D part and follow an agent’s task on a project board.">
+  <title>Smia — One AI coordinator for all your projects</title>
+  <link rel="icon" href="anvil.png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="play.js"></script>
+  <script defer src="viewer.js"></script>
 </head>
-<body>
-<header class="top">
-  <a class="brand" href="#"><img src="icon.svg" alt="" width="28" height="28">Smia</a>
-  <nav aria-label="On this page">
-    <a href="#what">What it does</a>
-    <a href="#private">Privacy</a>
-    <a href="#start">Get it</a>
-    <a href="https://github.com/SoloSaftis/Smia">GitHub</a>
-  </nav>
-</header>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <path id="download" d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/>
+  <path id="arrow" d="M5 19 19 5M6 5h13v13"/>
+  <path id="play" d="M6 4a1 1 0 0 1 1.5-.8l13 8a1 1 0 0 1 0 1.6l-13 8A1 1 0 0 1 6 20Z"/>
+  <g id="sun"><circle cx="12" cy="12" r="4.5"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.6 1.6M18.4 18.4 20 20M4 20l1.6-1.6M18.4 5.6 20 4"/></g>
+  <path id="moon" d="M21 14A9 9 0 0 1 10 3a9.1 9.1 0 0 0 11 11Z"/>
+  <path id="cart" d="M2 4h3l3 12h11l3-9H6M10 20a1 1 0 1 1-2 0 1 1 0 1 1 2 0m9 0a1 1 0 1 1-2 0 1 1 0 1 1 2 0"/>
+  <path id="book" d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/>
+  <path id="box" d="M12 1 22 6.5v11L12 23 2 17.5v-11ZM2 6.5 12 12l10-5.5M12 12v11"/>
+  <path id="next" d="M4 12h16m-7-7 7 7-7 7"/>
+  <path id="reset" d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/>
+</defs></svg>
+<div class="sky">
+  <header class="wrap">
+    <a class="brand" href="#top"><img src="anvil.png" alt="" width="39" height="39">Smia <span>v0.1.1</span></a>
+    <nav aria-label="Main">
+      <a href="#playground">Playground</a><a href="#demo">Video demo</a><a href="#setup">Get started</a>
+    </nav>
+    <div class="utilities">
+      <button id="theme" hidden aria-label="Switch colour scheme"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#sun"/></svg></button>
+      <a class="button" href="https://github.com/SoloSaftis/Smia">GitHub <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow"/></svg></a>
+    </div>
+  </header>
+  <div class="wrap hero" id="main" tabindex="-1">
+    <p class="kicker"><span></span>Local-first AI workbench</p>
+    <h1>One AI coordinator.<br><em>All your projects.</em></h1>
+    <p class="lead">Plan work, chat with agents and build apps in one place. Smia runs on your computer as a desktop app or in your browser.</p>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/SoloSaftis/Smia/releases/latest"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#download"/></svg>Download for Linux</a>
+      <a class="button" id="watch" href="#demo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#play"/></svg>Watch demo</a>
+    </div>
+  </div>
+</div>
+<main class="wrap">
+  <section aria-label="Smia playground" id="playground">
+    <div class="choices" aria-label="Choose a demo" role="group">
+      <a href="#meals"><img src="basket.png" width="40" height="40" alt="">Meal planner</a>
+      <a href="#models"><img src="cube.png" width="40" height="40" alt="">3D viewer</a>
+      <a href="#board"><img src="terminal.png" width="40" height="40" alt="">Project board</a>
+    </div>
+    <section class="showcase" id="meals" aria-labelledby="meals-title">
+      <div class="explain">
+        <p class="label">Work slate</p>
+        <h2 id="meals-title">Plan a week of meals</h2>
+        <p>Smia suggests Gemma 4 E2B, a small model that runs on your computer. It plans meals around opened packs to waste as little food as possible.</p>
+        <p>The assistant looks up live prices and pictures in supported Norwegian and Swedish shops, then writes a shopping list and a recipe for each meal.</p>
+        <form id="planner" hidden aria-label="Sample meal planner">
+          <div class="fields">
+            <label>Dinners<select id="days"><option>3</option><option>5</option><option selected>7</option></select></label>
+            <label>People<select id="people"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+            <label>Menu<select id="menu"><option>Vegetarian</option><option>Vegan</option></select></label>
+          </div>
+          <button class="button primary" type="submit"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#play"/></svg>Run sample</button>
+        </form>
+        <details><summary>How does the job run?</summary>
+          <p>Smia runs ready-made models. It doesn’t train them. Qwen 3.5 2B is another option for this job.</p>
+          <p>The assistant runs in its own container. It needs internet access for shop lookups. Prices may be cached and some products may lack prices or pictures. This sample uses illustrations and fixed examples, entirely offline.</p>
+        </details>
+      </div>
+      <div class="surface groceries">
+        <div class="bar"><strong>Sample run, made-up prices</strong><span class="tag">NOK</span></div>
+        <div id="sample">
+          <p>For two, Monday’s tomato pasta uses 200 g of a 400 g pack. Tuesday’s pasta bake finishes the pack. At 24 NOK for the pasta and 28 NOK for the tomatoes, that part of the list comes to 52 NOK.</p>
+          <details><summary>Monday’s recipe</summary><p>Simmer 200 g of chopped tomatoes in a little oil. Boil the pasta until tender, drain and stir through the sauce.</p></details>
+        </div>
+        <div id="result" hidden>
+          <p id="plan-title"></p>
+          <div class="switch">
+            <button id="list-button" aria-pressed="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#cart"/></svg>Shopping list</button>
+            <button id="recipes-button" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#book"/></svg>Recipes</button>
+          </div>
+          <div id="shopping">
+            <div id="items"></div>
+            <div class="total">Left to buy <output id="total"></output></div>
+          </div>
+          <div id="recipes" hidden></div>
+        </div>
+        <div id="running" hidden><h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#box"/></svg> Assistant container</h3><ol></ol></div>
+        <p role="status" class="sr" id="status"></p>
+      </div>
+    </section>
+    <section class="showcase" id="models" aria-labelledby="model-title">
+      <div class="explain">
+        <p class="label">3D workspace</p>
+        <h2 id="model-title">Inspect a 3D part</h2>
+        <p>Open an STL or OBJ on Smia’s 3D page. Turn it and zoom in offline, then open compatible files in Blender or QymCAD.</p>
+        <p>Look under <strong>Engines</strong> to see which tools Smia has found, including Sculta. Smia can tell your agents what’s installed.</p>
+        <p class="hint">This sample is an original flanged pulley with a central bore, six spokes and a groove for a belt.</p>
+        <a id="save" class="button" hidden download="pulley.obj"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#download"/></svg>Save sample OBJ</a>
+      </div>
+      <div class="surface viewer">
+        <div class="bar"><strong>pulley.obj</strong><span class="tag">Sample model</span></div>
+        <div id="still"><img src="pulley.png" alt="Blue six-spoke pulley with a central hole and a grooved rim, seen at an angle." width="620" height="400"></div>
+        <div id="interactive" hidden>
+          <canvas width="640" height="420" tabindex="0" aria-label="Pulley preview" aria-describedby="turn-help">A six-spoke pulley</canvas>
+          <div class="controls" aria-label="Model controls" role="group">
+            <button aria-label="Turn left">←</button><button aria-label="Turn right">→</button>
+            <button aria-label="Tilt up">↑</button><button aria-label="Tilt down">↓</button>
+            <button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button>
+            <button aria-label="Reset view"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#reset"/></svg></button>
+          </div>
+          <p id="turn-help">Drag to turn, or use the arrow keys. Zoom with + and −.</p>
+        </div>
+      </div>
+    </section>
+    <section class="showcase" id="board" aria-labelledby="board-title">
+      <div class="explain">
+        <p class="label">Project board</p>
+        <h2 id="board-title">Build a photo app</h2>
+        <p>One local AI coordinator helps across all your projects. It suggests who should take each task and in what order, then checks the evidence. You review the result.</p>
+        <p>Chat with Claude Code, Codex, Gemini, Grok or a local model. Edit code in <strong>Slate Editor</strong> and review Git changes in <strong>Branchlane</strong>. Both are built in.</p>
+        <p>Each step in the live flow chart fills as agents finish its linked tasks.</p>
+        <details><summary>How do I start an app?</summary>
+          <p>Name your project, choose a folder and describe what you want to make. Smia sets up a board with your first task and opens the chat to plan it.</p>
+        </details>
+        <details><summary>Design a job in Work slate</summary>
+          <p>In Smia, you can design a job once and ask an assistant to repeat it. Choose the questions to ask and what the job may access.</p>
+          <div id="designer" hidden>
+            <p>Try changing this sample card. Nothing is saved or sent.</p>
+            <label>Job name<input id="job" maxlength="48" value="Release notes"></label>
+            <label>Instructions<textarea id="instructions" rows="2" maxlength="220">Group the changes in my notes by feature.</textarea></label>
+            <label>Repeat<select id="repeat"><option>Weekly</option><option>Every workday</option><option>Daily</option><option>Run by hand</option></select></label>
+            <div class="card" aria-live="polite"><p class="label">Sample preview</p><h3></h3><p></p><strong></strong></div>
+          </div>
+        </details>
+      </div>
+      <div class="surface project">
+        <div class="bar"><strong>Aurora Photos</strong><span class="tag">Simulated board</span></div>
+        <div class="flow"><span class="filled">Design<span class="sr"> complete</span></span><i></i><span id="import">Import<span class="sr"></span></span><i></i><span>Release</span></div>
+        <div class="task">
+          <p class="label" id="phase">To do</p>
+          <h3>Import from a camera card</h3>
+          <p>Check that importing the same photo twice adds just one copy.</p>
+          <p id="log" role="status">An agent claims the task, logs progress and supplies proof. Marking it done fills the Import step.</p>
+          <div id="advance" hidden>
+            <button class="button primary"><span>Claim task</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#next"/></svg></button>
+            <button class="button" aria-label="Reset task"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#reset"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </section>
 
-<main>
-  <section class="hero">
-    <p class="kicker">Version 0.1.0 · Linux · source-available</p>
-    <h1>Watch your AIs build,<br>one task at a time.</h1>
-    <p class="lead">Smia is a local-first workbench for you and your AI agents. One coordinator keeps all your projects moving, the build tools are already inside, and you design the jobs your AI assistants do for you. All on your own computer, all under your control.</p>
-    <p class="actions">
-      <a class="button main" href="https://github.com/SoloSaftis/Smia/releases/latest">Download for Linux</a>
-      <a class="button" href="https://github.com/SoloSaftis/Smia">See the source</a>
-    </p>
-    <figure class="shot">
-      <video id="demo" autoplay muted loop playsinline poster="smia-demo-poster.jpg" width="1280" height="800" aria-label="Smia with a made-up photo-app project: Claude and Codex claim tasks, log progress and finish them with proof, and the release flow chart fills in green box by box.">
+  <section id="demo" class="split">
+    <div>
+      <p class="label">Video demo · 40 seconds</p>
+      <h2>Watch the board fill up</h2>
+      <p>Two agents take on eight tasks in Aurora Photos. Watch the release chart turn green as the work comes in.</p>
+      <details><summary>Read the video description</summary>
+        <p>The silent recording starts with eight tasks to do. The agents claim tasks, log progress and attach evidence. By the end, five tasks are done, two are in progress and one is waiting.</p>
+      </details>
+      <div class="stills">Full-size board <a href="smia-light.png">Light</a><a href="smia-dark.png">Dark</a></div>
+    </div>
+    <figure>
+      <video id="movie" width="1280" height="800" controls muted playsinline preload="none" poster="smia-demo-poster.jpg" aria-label="Two agents at work on the Aurora Photos board" aria-describedby="caption">
         <source src="smia-demo.webm" type="video/webm">
         <source src="smia-demo.mp4" type="video/mp4">
+        <a href="smia-demo.mp4">Open the demo video</a>
       </video>
-      <figcaption>Two agents working through a made-up project, sped up. Every step went through Smia's own board; the agents' steps were scripted for this recording.</figcaption>
+      <figcaption id="caption">Aurora Photos is a made-up project. We sped up the recording and scripted the agents’ steps on Smia’s real board.</figcaption>
     </figure>
   </section>
-
-  <section id="what" class="band">
-    <h2>What makes Smia different</h2>
-    <div class="big">
-      <article>
-        <p class="tag">For all your projects</p>
-        <h3>One AI coordinator</h3>
-        <p>A small model on your own computer looks after every project at once. It fills in thin tasks, suggests the order and who does what, and checks the proof agents give when they finish. It keeps its own wiki and rules, apart from any project, and it only suggests: you decide.</p>
-      </article>
-      <article>
-        <p class="tag">Built in</p>
-        <h3>The build tools are already here</h3>
-        <p>Task boards with live flow charts, Slate Editor for code, Branchlane for Git and pull requests, and a chat with Claude Code, Codex, Gemini, Grok or a model of your own. Smia finds the build tools on your computer, such as Rust, Godot or Blender, and tells your agents what they can use.</p>
-      </article>
-      <article>
-        <p class="tag">Work slate</p>
-        <h3>Design the jobs your AI does</h3>
-        <p>Turn a routine into a job template and give it to an AI assistant that runs in its own container. The first one plans a week of meals and aims for almost no food waste, looks up live prices and pictures in supported Norwegian and Swedish shops, and writes the shopping list and a recipe for every meal.</p>
-      </article>
-    </div>
-    <h2 class="more">And everything around it</h2>
-    <div class="grid">
-      <article>
-        <h3>Projects and boards</h3>
-        <p>Every project keeps its tasks in its own file on your computer. Agents claim tasks, log what they did and attach proof; you look at the result and say yes.</p>
-      </article>
-      <article>
-        <h3>Context you control</h3>
-        <p>See what each AI gets for a project and roughly what it costs in tokens. Change the budgets, switch parts off, compact long chats, reset a project, with undo for 30 days.</p>
-      </article>
-      <article>
-        <h3>Containers and local models</h3>
-        <p>Assistants run shut in with Podman or Docker. Run models yourself with llama.cpp, Ollama or LM Studio, and Smia shows them as connected.</p>
-      </article>
-    </div>
-  </section>
-
-  <section id="private" class="split">
+  <section id="setup" class="split">
     <div>
-      <h2>Private by default</h2>
-      <p>Smia runs on your computer and keeps your data there. It has no account and no cloud of its own.</p>
+      <p class="label">Smia 0.1.1</p>
+      <h2>Get started</h2>
+      <p>Tested on Linux. Windows and macOS are untested.</p>
+      <a class="button primary" href="https://github.com/SoloSaftis/Smia/releases/latest"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#download"/></svg>Download for Linux</a>
     </div>
-    <ul class="checks">
-      <li>A job that has internet does not get your mail, folders, notes or conversation, unless you approve the exact words it may use.</li>
-      <li>Changes an assistant proposes wait for your yes, except in folders you lend it with write access.</li>
-      <li>Token counting and the coordinator can run on a local model, so that text never leaves your computer.</li>
-      <li>The source is open to read, so you can check all of this yourself.</li>
-    </ul>
-  </section>
-
-  <section id="start" class="band">
-    <h2>Get it</h2>
-    <ol class="steps">
-      <li><b>Download</b> <code>smia-0.1.0-linux-x86_64.tar.gz</code> from the <a href="https://github.com/SoloSaftis/Smia/releases/latest">latest release</a> and check it against <code>SHA256SUMS</code>.</li>
-      <li><b>Unpack it</b> and start <code>./smia-desktop</code> for the window, or run <code>node server/server.mjs</code> and open <code>http://127.0.0.1:47615/app</code> in your browser.</li>
-      <li><b>Follow the short tour.</b> Connect the AIs you use, start a project, and give it its first task.</li>
-    </ol>
-    <p class="muted">Needs Node.js 22 or newer. The desktop window needs GTK 3 and WebKitGTK 4.1. Podman or Docker, and a model runtime such as llama.cpp, Ollama or LM Studio, are optional. Tested on Linux; Windows and macOS are not tested yet.</p>
-  </section>
-
-  <section class="split">
-    <div>
-      <h2>Licence</h2>
-      <p>Smia is source-available under the Functional Source License (FSL-1.1-ALv2). You may use, change and share it for anything except a competing commercial product or service. Each version becomes Apache 2.0 two years after its release.</p>
+    <div class="faq">
+      <details open><summary>What do I need?</summary>
+        <p>Start with Node.js 22 or newer. The Linux desktop window also needs GTK 3 and WebKitGTK 4.1. Use Podman or Docker for assistants and llama.cpp, Ollama or LM Studio for local AI.</p>
+      </details>
+      <details><summary>How do I design my own AI job?</summary>
+        <p>In Work slate, write the steps and questions for your assistant. Choose what it can access, set a schedule and preview the job card. For instance, ask for a meal plan every Sunday with as little food waste as possible.</p>
+      </details>
+      <details><summary>What stays on my computer?</summary>
+        <p>Each project keeps its own board locally. You can inspect what goes to an AI. Remote providers receive your messages and the context you send with them.</p>
+        <p>An internet job can only use words from your private mail, folders, notes and conversations if you approve those words. Proposed file edits wait for approval unless you grant write access to a folder.</p>
+      </details>
+      <details><summary>How is Smia licensed?</summary>
+        <p>Smia is source-available under <a href="https://github.com/SoloSaftis/Smia/blob/main/LICENSE.md">FSL-1.1-ALv2</a>. You can use, change and share it except for a competing commercial product or service. Each version becomes Apache 2.0 after two years.</p>
+      </details>
     </div>
-    <p class="actions end"><a class="button" href="https://github.com/SoloSaftis/Smia/blob/main/LICENSE.md">Read the licence</a></p>
   </section>
 </main>
-
-<footer>
-  <p>Smia by SoloSaftis · <a href="https://github.com/SoloSaftis/Smia">GitHub</a> · <a href="https://github.com/SoloSaftis/Smia/issues">Report a problem</a></p>
-  <p class="muted">Claude Code, Codex, Gemini and Grok are names of their makers; Smia is not made by them.</p>
+<footer class="wrap">
+  <div><a href="https://solosaftis.github.io/"><img src="anvil.png" width="26" height="26" alt="">SoloSaftis</a>
+  <a href="https://github.com/SoloSaftis/Smia">Source</a><a href="https://github.com/SoloSaftis/Smia/issues">Issues</a><a href="#top">Back to top ↑</a></div>
+  <p>Other product names belong to their respective makers.</p>
 </footer>
-<script>
-  // Respect "reduce motion": show the still picture instead of the moving one.
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { const v = document.getElementById('demo'); v.removeAttribute('autoplay'); v.pause(); v.controls = true; }
-</script>
 </body>
 </html>
