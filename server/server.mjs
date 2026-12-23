@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { Conflict, HERE, config, findList, load, version, write, writeAll } from './store.mjs';
 import { RULES } from './rules.mjs';
 import { Awake } from './awake.mjs';
-import { changeContext, changeCoordinator, contextFor, contextSizes, coordinatorFor } from './context.mjs';
+import { changeContext, changeCoordinator, contextPage, contextSizes, coordinatorFor } from './context.mjs';
 import { modelUrl, realSizes, tokensIn } from './tokens.mjs';
 import { chooseFolder } from './choose.mjs';
 import { apis, changeAis } from './ais.mjs';
@@ -46,7 +46,8 @@ import { box, dropRefused, toolRequest } from './toolservice.mjs';
 import { isNonStop, isPaused, liveClaim, workWaits, rowList } from './lists.mjs';
 import { systemsOf } from './systems.mjs';
 
-const { projects: lists, ...setup } = config(), port = Number(process.env.TODO_PORT) || setup.port;
+let registry; try { registry = config(); } catch (e) { console.error(e.message); process.exit(1); }
+const { projects: lists, ...setup } = registry, port = Number(process.env.TODO_PORT) || setup.port;
 const HOSTS = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 const ORIGINS = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
 /// Which list a page was made for: a name can be given to another project while the page is open.
@@ -61,10 +62,10 @@ const adapter = (key, made) => `<script>
   var base = "/api/${key}", made = "${made}", docs = {}, seen = null, listeners = [], loaded = false;
   function snap(p) { var body = docs[p]; return { id: p.split("/").pop(), exists: !!body, data: function () { return body ? JSON.parse(JSON.stringify(body)) : undefined; }, metadata: { fromCache: false, hasPendingWrites: false } }; }
   function fire() { listeners.forEach(function (f) { try { f(); } catch (e) {} }); }
-  var sequence = 0, applied = 0;
+  var sequence = 0, applied = 0, waiting = false;
   function pull() {
     var request = ++sequence;
-    return fetch(base + "/state" + (seen ? "?since=" + encodeURIComponent(seen) : ""), { cache: "no-store" }).then(function (r) {
+    return fetch(base + "/state" + (seen ? "?since=" + encodeURIComponent(seen) : ""), { cache: "no-store", signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined }).then(function (r) {
       if (!r.ok) throw new Error("Board unavailable");
       if (request >= applied) window.todoCodex = r.headers.get('X-ToDo-Codex');
       return r.status === 204 ? null : r.json();
@@ -88,7 +89,11 @@ const adapter = (key, made) => `<script>
   var db = { doc: doc, all: function (list) { return send("all", undefined, undefined, list); }, collection: function (c) { return { doc: function (id) { return doc(c + "/" + id); },
     onSnapshot: function (next) { var f = function () { var all = Object.keys(docs).filter(function (p) { return p.indexOf(c + "/") === 0; }).sort().map(snap); next({ docs: all, size: all.length, empty: !all.length, metadata: { fromCache: false, hasPendingWrites: false } }); }; listeners.push(f); if (loaded) f(); return function () {}; } }; } };
   window.claude = { use: function (n) { return Promise.resolve(n === "db" ? db : null); } };
-  pull(); setInterval(pull, 2000);
+  // Only while someone can see it: not while the window is hidden, nor while Smia shows another page over it.
+  var inView = function () { try { return !document.hidden && (!window.frameElement || window.frameElement.offsetParent !== null); } catch (e) { return !document.hidden; } };
+  // One question at a time: while an answer is slow, the next turns wait for it.
+  var look = function () { if (inView() && !waiting) { waiting = true; pull().then(function () { waiting = false; }); } };
+  pull(); setInterval(look, 2000); document.addEventListener("visibilitychange", look);
 })();
 </script>`;
 
@@ -244,7 +249,7 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin))) return send(res, 403, 'Forbidden');
         // Sculta: build the page's script, save it, or export the model; otherwise open a model in a program
         try { const b = JSON.parse((await readBody(req, 2e6, true)).toString('utf8')) ?? {}; const act = { build: build3d, read: readScript, save: save3d, export: exportModel }[b.action]; return send(res, 200, JSON.stringify(act ? await act(list.key, b) : await openModel(list.key, b)), 'application/json'); }
-        catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
+        catch (error) { return send(res, error.conflict ? 409 : 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
       }
       if (['edit', 'git'].includes(parts[2])) { // the Slate Editor and Branchlane pages: only our own page, also for reading
         if (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin))) return send(res, 403, 'Forbidden');
@@ -253,8 +258,8 @@ const server = http.createServer(async (req, res) => {
         catch (error) { return send(res, error.conflict ? 409 : error.missing ? 404 : 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
       }
       if (['context', 'memory'].includes(parts[2])) {
-        const [show, alter] = parts[2] === 'memory' ? [memoryFor, changeMemory] : [contextFor, changeContext];
-        if (req.method === 'GET') { const d = show(list.key); if (parts[2] === 'context') await countReal(list.key, d); return send(res, 200, JSON.stringify(d), 'application/json'); }
+        const [show, alter] = parts[2] === 'memory' ? [memoryFor, changeMemory] : [contextPage, changeContext];
+        if (req.method === 'GET') { const d = await show(list.key); if (parts[2] === 'context') await countReal(list.key, d); return send(res, 200, JSON.stringify(d), 'application/json'); }
         if (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin))) return send(res, 403, 'Forbidden');
         const change = JSON.parse(await readBody(req));
         try { return send(res, 200, JSON.stringify(alter(list.key, change ?? {})), 'application/json'); }

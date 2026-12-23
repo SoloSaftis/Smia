@@ -3,31 +3,24 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { engines } from './engines.mjs';
-import { startOf } from './settings.mjs';
+import { having, job, parts } from './adapters/index.mjs';
+import { engine, engines, startIn } from './engines.mjs';
 import { files, projectFile } from './workbench.mjs';
 
-// Which program opens which kind. Blender opens its own files directly and imports the others with one line of
-// its Python; STEP and IGES are CAD files that only QymCAD reads.
-const IMPORT = { stl: 'bpy.ops.wm.stl_import', obj: 'bpy.ops.wm.obj_import', ply: 'bpy.ops.wm.ply_import', gltf: 'bpy.ops.import_scene.gltf', glb: 'bpy.ops.import_scene.gltf', fbx: 'bpy.ops.import_scene.fbx' };
-const QYMCAD = new Set(['qcad', 'qpart', 'step', 'stp', 'iges', 'igs', 'stl', 'obj', 'ply', 'gltf', 'glb', '3mf', 'amf']);
-export const KINDS = new Set(['blend', ...Object.keys(IMPORT), ...QYMCAD]);
+// Which program opens which kind, and with what arguments, is in adapters/ (the job "opener"). These kinds are listed
+// even when no program that opens them can be used.
+export const KINDS = new Set(['blend', 'stl', 'obj', 'ply', 'gltf', 'glb', 'fbx', 'qcad', 'qpart', 'step', 'stp', 'iges', 'igs', '3mf', 'amf']);
 export const PREVIEW = new Set(['stl', 'obj']); // drawn in the page itself
 const MAX_PREVIEW = 64e6;
 const kind = (name) => path.extname(String(name)).slice(1).toLowerCase();
 
 /// Which programs can open this kind of file.
-export function openersOf(name) { const k = kind(name); return [...(k === 'blend' || IMPORT[k] ? ['blender'] : []), ...(QYMCAD.has(k) ? ['qymcad'] : [])]; }
+export const openersOf = (name) => having('opener').filter((p) => p.opener.opens(kind(name))).map((p) => p.id);
 
 /// The arguments for one program and one file, after the program's own start.
 export function argsFor(engine, real) {
-  const k = kind(real);
-  if (engine === 'qymcad') { if (!QYMCAD.has(k)) throw new Error('QymCAD does not open this kind of file'); return [real]; }
-  if (engine !== 'blender') throw new Error('blender or qymcad');
-  if (k === 'blend') return [real];
-  if (!IMPORT[k]) throw new Error('Blender does not open this kind of file');
-  // An empty scene, then the model. JSON is a valid Python string literal, so no file name can end the string.
-  return ['--python-expr', `import bpy\nbpy.ops.wm.read_homefile(use_empty=True)\n${IMPORT[k]}(filepath=${JSON.stringify(real)})`];
+  const opener = job(engine, 'opener'); if (!opener.opens(kind(real))) throw new Error(`${parts.get(engine).name} does not open this kind of file`);
+  return opener.args(real);
 }
 
 /// The project's models, with what can show or open each.
@@ -45,13 +38,12 @@ export function modelBytes(key, name) {
 }
 
 /// Open one model in a program on this computer. It runs on its own; Smia does not wait for it.
-export async function openModel(key, { name, with: engine } = {}, { start = spawn } = {}) {
-  if (!['blender', 'qymcad'].includes(engine)) throw new Error('blender or qymcad');
-  const { real } = projectFile(key, name), args = argsFor(engine, real);
-  const found = (await engines()).find((e) => e.id === engine);
-  if (!found?.ready || !found.program) throw new Error(`${engine === 'blender' ? 'Blender' : 'QymCAD'} was not found on this computer. Get it under Settings › Engines.`);
-  // A Flatpak sees only its own files: it gets the model's folder for this start, and nothing more.
-  const flat = /^flatpak run (\S+)$/.exec(found.program), [program, ...first] = flat ? ['flatpak', 'run', `--filesystem=${path.dirname(real)}`, flat[1]] : startOf(found.program);
+export async function openModel(key, { name, with: id } = {}, { start = spawn } = {}) {
+  if (!['blender', 'qymcad'].includes(id)) throw new Error('blender or qymcad');
+  const { real } = projectFile(key, name), args = argsFor(id, real);
+  const found = await engine(id);
+  if (!found?.ready || !found.program) throw new Error(`${parts.get(id).name} was not found on this computer. Get it under Settings › Engines.`);
+  const [program, ...first] = startIn(found.program, path.dirname(real));
   await new Promise((done, fail) => { const c = start(program, [...first, ...args], { detached: true, stdio: 'ignore', cwd: path.dirname(real) }); c.on('error', () => fail(new Error('That program could not be started'))); c.on('spawn', () => { c.unref(); done(); }); });
-  return { opened: name, with: engine };
+  return { opened: name, with: id };
 }

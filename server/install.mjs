@@ -13,6 +13,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { findJava, ghidraHere } from './ghidra.mjs';
+import { hold } from './lock.mjs';
+import { patience } from './patience.mjs';
 import { changeSettings, programEnv, settings, smiaFolder, writeJson } from './settings.mjs';
 
 const start = promisify(execFile), home = os.homedir(), ARM = process.arch === 'arm64', A = ARM ? 'arm64' : 'x64';
@@ -135,11 +137,11 @@ async function next() {
 const question = (j, text) => new Promise((yes, no) => { j.state = 'ask'; j.step = text; j.part = null; j.answer = (ok) => { delete j.answer; if (ok) { j.state = 'working'; yes(); } else { j.state = 'stopped'; j.step = ''; j.note = 'Stopped. Nothing was installed.'; j.stop.abort(); no(new Error('stopped')); } }; });
 const checked = async (j, dir, look = virusCheck) => { const v = await look(dir, { signal: j.stop.signal, say: (t) => { j.step = t; j.part = null; } }); if (v.found) throw new Error(`The virus checker found ${plain(v.found.join(', '), 160)}. It was thrown away`); if (v.unknown) await question(j, `Not checked for viruses: ${v.unknown}. Its checksum is right. Install it anyway?`); return v.ok ? (v.part ? 'clean, very large files only in part' : 'clean') : 'not checked, you said yes'; };
 
-export async function fetchTo(file, f, j, { fetcher } = {}) {
+export async function fetchTo(file, f, j, { fetcher, still } = {}) {
   const algo = { 64: 'sha256', 128: 'sha512' }[String(f.sum).length]; if (!algo || !/^[a-f0-9]+$/i.test(f.sum)) throw new Error('The maker published no checksum for this file');
-  if (f.size > MAX) throw new Error('The download is too large'); const r = await open(f.url, f.hosts, { fetcher, signal: j.stop.signal }), size = Number(r.headers.get('content-length')) || f.size || 0, hash = createHash(algo); let got = 0;
+  if (f.size > MAX) throw new Error('The download is too large'); const p = patience(j.stop.signal, still), r = await p.race(open(f.url, f.hosts, { fetcher, signal: p.signal })), size = Number(r.headers.get('content-length')) || f.size || 0, hash = createHash(algo); let got = 0;
   const disk = fs.statfsSync(path.dirname(file)); if (size * 5 > disk.bavail * disk.bsize) throw new Error(`Too little room: about ${Math.ceil(size * 5 / 1e9)} GB is needed`);
-  const out = await fs.promises.open(file, 'wx', 0o600); try { for await (const c of r.body) { got += c.length; if (got > MAX || (f.size && got > f.size)) throw new Error('The download is larger than the maker said'); hash.update(c); await out.writeFile(c); j.step = `Downloading ${plain(f.version, 40)}${size ? ` · ${size > 1e9 ? (size / 1e9).toFixed(1) + ' GB' : Math.ceil(size / 1e6) + ' MB'}` : ''}`; j.part = size ? got / size : null; } } finally { await out.close(); }
+  const out = await fs.promises.open(file, 'wx', 0o600); try { for await (const c of p.body(r.body)) { got += c.length; if (got > MAX || (f.size && got > f.size)) throw new Error('The download is larger than the maker said'); hash.update(c); await out.writeFile(c); j.step = `Downloading ${plain(f.version, 40)}${size ? ` · ${size > 1e9 ? (size / 1e9).toFixed(1) + ' GB' : Math.ceil(size / 1e6) + ' MB'}` : ''}`; j.part = size ? got / size : null; } } finally { await out.close(); }
   j.step = 'Comparing the checksum'; j.part = null; if (hash.digest('hex') !== String(f.sum).toLowerCase()) throw new Error('The checksum is wrong: this is not the file the maker published. It was thrown away'); return algo;
 }
 
@@ -157,14 +159,26 @@ const drop = (made, keep = []) => { for (const at of made ?? []) if (!keep.inclu
 
 /// Two board servers can share one folder for programs: one installs a program at a time.
 async function alone(id, work) {
-  const f = path.join(ROOT(), `.${id}.busy`); fs.mkdirSync(ROOT(), { recursive: true });
-  for (let i = 0; ; i++) { try { fs.writeFileSync(f, String(process.pid), { flag: 'wx' }); break; } catch (e) { if (e.code !== 'EEXIST') throw e; const pid = Number(fs.readFileSync(f, 'utf8')); let lives = false; try { process.kill(pid, 0); lives = pid !== process.pid; } catch (x) { lives = x.code === 'EPERM'; } if (lives || i) throw new Error('Another Smia is installing this right now'); fs.rmSync(f, { force: true }); } }
-  try { return await work(); } finally { fs.rmSync(f, { force: true }); }
+  const free = hold(path.join(ROOT(), `.${id}.busy`)); if (!free) throw new Error('Another Smia is installing this right now');
+  try { return await work(); } finally { free(); }
 }
 /// Keeps what stands at a place until the new one works: back() puts it there again, done() lets it go.
 function aside(to) { const kept = `${to}.before`, had = fs.existsSync(to); fs.rmSync(kept, { recursive: true, force: true }); if (had) fs.renameSync(to, kept); return { back() { fs.rmSync(to, { recursive: true, force: true }); if (had) fs.renameSync(kept, to); }, done() { fs.rmSync(kept, { recursive: true, force: true }); } }; }
 /// The version before stays: something may still be running from it. The one before that goes, and nothing Smia did not put there.
-const older = (before, to) => { const old = before?.had; if (ours(old) && old !== to && old !== before.folder) fs.rmSync(old, { recursive: true, force: true }); return before && before.folder !== to ? before.folder : before?.had; };
+const older = (before, to) => (before && before.folder !== to ? before.folder : before?.had);
+const clearOld = (before, to) => { const old = before?.had; if (ours(old) && old !== to && old !== before.folder && before.folder !== to) try { fs.rmSync(old, { recursive: true, force: true }); } catch (e) { console.error('an older version stays:', e.code ?? e.message); } };
+/// What its names, its menu line and the choice in Settings point at now; gives what puts all of it back.
+function footing(id, how, before) {
+  const places = [...new Set([...(how.links ?? []).map((n) => path.join(BIN(), n)), ...(before?.links ?? []), ...(how.menu ? [path.join(MENU(), `smia-${id}.desktop`)] : [])])], chosen = settings().paths[id];
+  const was = places.map((at) => { const s = fs.lstatSync(at, { throwIfNoEntry: false }); return [at, s?.isSymbolicLink() ? { link: fs.readlinkSync(at) } : s?.isFile() ? { text: fs.readFileSync(at) } : null, Boolean(s)]; });
+  return () => {
+    for (const [at, old, had] of was) try {
+      const s = fs.lstatSync(at, { throwIfNoEntry: false }); if (s?.isSymbolicLink() ? fs.readlinkSync(at) === old?.link || !ours(fs.readlinkSync(at)) : s && !(how.menu && at.endsWith(`smia-${id}.desktop`))) continue; // the owner's own
+      fs.rmSync(at, { force: true }); if (old?.link !== undefined) fs.symlinkSync(old.link, at); else if (had && old) fs.writeFileSync(at, old.text);
+    } catch (e) { console.error('not put back:', at, e.code ?? e.message); }
+    if (settings().paths[id] !== chosen) try { changeSettings({ paths: { [id]: chosen ?? '' } }); } catch (e) { console.error('not put back:', id, e.code ?? e.message); }
+  };
+}
 const ownRust = () => [process.env.RUSTUP_HOME || path.join(home, '.rustup'), path.join(process.env.CARGO_HOME || path.join(home, '.cargo'), 'bin', 'rustup')].some((p) => fs.existsSync(p));
 const getProgram = (j, id, which, options) => (HOW[id].system ? system(j, HOW[id].system) : alone(id, () => fetchProgram(j, id, which, options)));
 async function fetchProgram(j, id, which, options) {
@@ -177,7 +191,7 @@ async function fetchProgram(j, id, which, options) {
   j.step = 'Asking the maker for the version'; const f = await how.find(which, o), before = records()[id], version = plain(f.version, 40).replace(/[^A-Za-z0-9._+-]/g, '_') || 'x';
   if (before?.version === f.version && fs.existsSync(before.program)) { save(id, { ...before, line: which }); return `You already have ${f.version}, the ${how.lines.find((l) => l[0] === which)[1].toLowerCase()} one.`; }
   const base = path.join(ROOT(), id); fs.mkdirSync(base, { recursive: true }); for (const n of fs.readdirSync(base)) if (n.startsWith('.part-')) fs.rmSync(path.join(base, n), { recursive: true, force: true });
-  const work = fs.mkdtempSync(path.join(base, '.part-')), dir = path.join(work, 'in'); fs.mkdirSync(dir); let kept = null, done = false;
+  const work = fs.mkdtempSync(path.join(base, '.part-')), dir = path.join(work, 'in'); fs.mkdirSync(dir); let kept = null, done = false, undo = null;
   try {
     if (!options.look) checker(); const file = path.join(work, path.basename(f.name)), algo = await fetchTo(file, f, j, options); j.step = 'Unpacking'; await unpack(file, dir, j.stop.signal); tidy(dir); fs.rmSync(file, { force: true });
     let rel = null; walk(dir, (r, e) => { if (!rel && !e.isDirectory() && how.program.test(r)) rel = r; }); if (!rel) throw new Error('The download does not hold the program');
@@ -189,11 +203,11 @@ async function fetchProgram(j, id, which, options) {
     const to = path.join(base, version); kept = aside(to); fs.renameSync(dir, to); let program = path.join(to, rel);
     if (id === 'ghidra') { walk(to, (f, e) => { if (e.isFile() && (/(^|\/)(ghidraRun|analyzeHeadless|launch\.sh)$/.test(f) || /\/os\/linux_[^/]+\/[^/.]+$/.test(f))) fs.chmodSync(path.join(to, f), 0o755); }); program = ghidraHere(to).window; }
     // Another copy has the name already: Smia and its agents use the chosen one, the rest of the computer keeps its own.
-    const links = connect(id, how, to, program, f.version); drop(before?.links, links); const name = how.links?.[0], other = name && !links.some((l) => path.basename(l) === name && path.dirname(l) === BIN()); if (id !== 'ghidra' && (other || (settings().paths[id] && ours(settings().paths[id])))) changeSettings({ paths: { [id]: program } });
+    undo = footing(id, how, before); const links = connect(id, how, to, program, f.version); drop(before?.links, links); const name = how.links?.[0], other = name && !links.some((l) => path.basename(l) === name && path.dirname(l) === BIN()); if (id !== 'ghidra' && (other || (settings().paths[id] && ours(settings().paths[id])))) changeSettings({ paths: { [id]: program } });
     save(id, { version: f.version, line: which, folder: to, had: older(before, to), program, links, from: new URL(f.url).hostname, algo, sum: f.sum, virus, at: new Date().toISOString() });
-    done = true; kept.done();
+    done = true; clearOld(before, to); kept.done();
     return `Version ${f.version} is ready. Checksum right (${algo.toUpperCase()}), virus check: ${virus}.${how.after ? ` ${how.after}` : ''}`;
-  } finally { fs.rmSync(work, { recursive: true, force: true }); if (!done) kept?.back(); try { fs.rmdirSync(base); } catch { /* another version is there */ } }
+  } finally { fs.rmSync(work, { recursive: true, force: true }); if (!done) { kept?.back(); undo?.(); } try { fs.rmdirSync(base); } catch { /* another version is there */ } }
 }
 /// A Python program from PyPI, in a folder of its own. Only ready-made parts, each with the checksum PyPI
 /// published for it; nothing of them runs before the virus check, and they are put together without internet.
@@ -201,17 +215,17 @@ async function pythonProgram(j, id, how, options) {
   const H = ['pypi.org'], o = { ...options, signal: j.stop.signal }, env = { ...programEnv(), PIP_CONFIG_FILE: os.devNull, PIP_DISABLE_PIP_VERSION_CHECK: '1' }, py = onPath('python3', env); if (!py) throw new Error('This needs Python. Get it first, under Building');
   j.step = 'Asking the maker for the version'; const version = plain((await json(`https://pypi.org/pypi/${how.pypi}/json`, H, o)).info.version, 40), before = records()[id]; if (!/^[\w.]+$/.test(version)) throw new Error('The maker gave no version'); if (before?.version === version && fs.existsSync(before.program)) return `You already have ${version}, the newest one.`;
   const base = path.join(ROOT(), id), run = (p, args) => start(p, args, { env, signal: j.stop.signal, timeout: 900000, maxBuffer: 5e7, cwd: base }); fs.mkdirSync(base, { recursive: true }); for (const n of fs.readdirSync(base)) if (n.startsWith('.part-')) fs.rmSync(path.join(base, n), { recursive: true, force: true });
-  const work = fs.mkdtempSync(path.join(base, '.part-')), dir = path.join(work, 'in'), to = path.join(base, version); fs.mkdirSync(dir); let kept = null, done = false;
+  const work = fs.mkdtempSync(path.join(base, '.part-')), dir = path.join(work, 'in'), to = path.join(base, version); fs.mkdirSync(dir); let kept = null, done = false, undo = null;
   try {
     if (!options.look) checker(); j.step = 'Preparing Python'; try { await run(py, ['-I', '-m', 'venv', path.join(work, 'venv')]); } catch { throw new Error('Python on this computer lacks a part (venv). Install "python3-venv" with your system\'s own software program'); }
     j.step = `Downloading ${version}`; await run(path.join(work, 'venv/bin/python'), ['-I', '-m', 'pip', '--isolated', 'download', '-q', '--no-input', '--no-cache-dir', '--only-binary=:all:', '--index-url', 'https://pypi.org/simple', '-d', dir, `${how.pypi}==${version}`]);
     j.step = 'Comparing the checksums'; let sum = ''; const files = fs.readdirSync(dir); if (!files.length) throw new Error('The download does not hold the program');
     for (let i = 0; i < files.length; i += 8) await Promise.all(files.slice(i, i + 8).map(async (name) => { const m = name.match(/^([A-Za-z0-9_.]+)-([\w.!+]+)-.+\.whl$/); if (!m) throw new Error(`${plain(name, 80)} is not a ready-made part`); const want = (await json(`https://pypi.org/pypi/${m[1]}/${m[2]}/json`, H, o)).urls.find((u) => u.filename === name)?.digests?.sha256, is = createHash('sha256').update(fs.readFileSync(path.join(dir, name))).digest('hex'); if (!want || want !== is) throw new Error('The checksum is wrong: this is not the file the maker published. It was thrown away'); if (m[1].replace(/[_.]+/g, '-').toLowerCase() === how.pypi) sum = is; }));
     const virus = await checked(j, dir, options.look); j.step = 'Putting it in place'; kept = aside(to); await run(py, ['-I', '-m', 'venv', to]); await run(path.join(to, 'bin/python'), ['-I', '-m', 'pip', '--isolated', 'install', '-q', '--no-input', '--no-cache-dir', '--no-index', '--find-links', dir, `${how.pypi}==${version}`]);
-    const program = path.join(to, 'bin', how.links[0]); if (!fs.existsSync(program)) throw new Error('The download does not hold the program'); const links = connect(id, how, to, program, version); drop(before?.links, links); const other = !links.some((l) => path.basename(l) === how.links[0]); if (other || (settings().paths[id] && ours(settings().paths[id]))) changeSettings({ paths: { [id]: program } });
-    save(id, { version, line: 'newest', folder: to, had: older(before, to), program, links, from: 'pypi.org', algo: 'sha256', sum, virus, at: new Date().toISOString() }); done = true; kept.done();
+    const program = path.join(to, 'bin', how.links[0]); if (!fs.existsSync(program)) throw new Error('The download does not hold the program'); undo = footing(id, how, before); const links = connect(id, how, to, program, version); drop(before?.links, links); const other = !links.some((l) => path.basename(l) === how.links[0]); if (other || (settings().paths[id] && ours(settings().paths[id]))) changeSettings({ paths: { [id]: program } });
+    save(id, { version, line: 'newest', folder: to, had: older(before, to), program, links, from: 'pypi.org', algo: 'sha256', sum, virus, at: new Date().toISOString() }); done = true; clearOld(before, to); kept.done();
     return `Version ${version} is ready. Checksum right for all parts (${files.length}), virus check: ${virus}.${how.after ? ` ${how.after}` : ''}`;
-  } finally { fs.rmSync(work, { recursive: true, force: true }); if (!done) kept?.back(); try { fs.rmdirSync(base); } catch { /* another version is there */ } }
+  } finally { fs.rmSync(work, { recursive: true, force: true }); if (!done) { kept?.back(); undo?.(); } try { fs.rmdirSync(base); } catch { /* another version is there */ } }
 }
 async function system(j, id) {
   const env = programEnv(), tool = Object.keys(ADD).find((t) => onPath(t, env)); if (!tool) throw new Error('This system\'s package program is not known to Smia. Install it with your system\'s own software program');

@@ -53,7 +53,7 @@
   }
   // ---- The page
   const number = (label, id, value, min, max, fn) => { const i = el('input'); i.type = 'number'; i.id = id; i.min = min; i.max = max; i.step = 100; i.value = value; i.setAttribute('aria-label', label); i.addEventListener('change', () => { const v = Number(i.value); if (Number.isInteger(v) && v >= min && v <= max) fn(v); else { say('A whole number from ' + min.toLocaleString() + ' to ' + max.toLocaleString(), true); paint(); } }); return i; };
-  const option = (title, line, control) => { const r = el('div', 'row'), d = el('div'); d.append(el('b', null, title), el('p', 'muted', line)); r.append(d, control); return r; };
+  const option = (title, line, control) => window.smia.rowOf(title, [line], control);
   function view() {
     const out = el('div', 'narrow'); out.append(el('h1', null, 'Coordinator'), el('p', 'muted', 'The small AI on this computer that manages your projects: it fills in thin tasks, picks the order and who does what, and checks results. It is not part of a project. Which model it uses is under Coordinator AI.'), status());
     if (!data) { out.append(el('p', 'muted', 'Loading…')); return out; }

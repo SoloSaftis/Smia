@@ -21,7 +21,9 @@ export const REGISTRY = process.env.TODO_REGISTRY || path.join(HERE, '..', 'proj
 /// The registry. Before the first project is registered there is none yet: an empty one.
 export function config() {
   if (!fs.existsSync(REGISTRY)) return { port: 47615, projects: [] };
-  return JSON.parse(fs.readFileSync(REGISTRY, 'utf8'));
+  let data; try { data = JSON.parse(fs.readFileSync(REGISTRY, 'utf8')); } catch (e) { throw e.code ? e : new Error(`The list of projects is damaged, so it is left as it is: ${REGISTRY} (${e.message})`); }
+  if (!isObject(data) || !Array.isArray(data.projects ?? []) || !(data.projects ?? []).every((p) => isObject(p) && typeof p.key === 'string')) throw new Error(`The list of projects is damaged, so it is left as it is: ${REGISTRY}`);
+  data.projects ??= []; return data;
 }
 
 export function findList(key) {
@@ -35,7 +37,7 @@ export const now = () => new Date().toISOString();
 export function load(file) {
   if (!fs.existsSync(file)) return { docs: {} };
   const data = JSON.parse(retry(() => fs.readFileSync(file, 'utf8')));
-  if (!data || typeof data.docs !== 'object' || data.docs === null) throw new Error(`${file} is not a list file`);
+  if (!isObject(data) || !isObject(data.docs) || !Object.values(data.docs).every(isObject)) throw new Error(`${file} is not a list file`);
   return data;
 }
 
@@ -51,8 +53,7 @@ export function save(file, data, beforeSwap = () => {}) {
     // A list stays small enough to load quickly everywhere; refuse a change that would bloat it.
     if (body.length > MAX_LIST_BYTES) throw new Error('The list file would grow beyond 20 MB; the change was not saved');
     fs.writeFileSync(temp, body, 'utf8');
-    beforeSwap();
-    retry(() => fs.renameSync(temp, file));
+    retry(() => { beforeSwap(); fs.renameSync(temp, file); }); // the check again before each try
   } finally {
     if (fs.existsSync(temp)) fs.unlinkSync(temp);
   }

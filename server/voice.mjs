@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { patience } from './patience.mjs';
 import { programEnv, smiaFolder, writeJson } from './settings.mjs';
 
 const models = { small: 'ggml-small-q5_1.bin', better: 'ggml-large-v3-turbo-q5_0.bin' };
@@ -81,9 +82,9 @@ async function download(fetcher, folder, repo, file, job) {
   const part = dest + '.' + randomUUID() + '.part';
   const out = await fs.promises.open(part, 'wx', 0o600);
   try {
-    const reply = await fetcher('https://huggingface.co/' + repo + '/resolve/main/' + file, { signal: AbortSignal.timeout(1800000) });
+    const p = patience(AbortSignal.timeout(1800000)), reply = await p.race(fetcher('https://huggingface.co/' + repo + '/resolve/main/' + file, { signal: p.signal }));
     if (!reply.ok) throw new Error();
-    for await (const chunk of reply.body) {
+    for await (const chunk of p.body(reply.body)) {
       job.bytes += chunk.length;
       if (job.bytes > entry.size) throw new Error();
       hash.update(chunk);

@@ -2,38 +2,32 @@
 // Sculta runs on this computer with --no-fs, so a script can never read or write a file; only Smia writes, and only
 // inside the project, when the owner saves or exports. Nothing is sent anywhere.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { engines } from './engines.mjs';
+import { job, parts } from './adapters/index.mjs';
+import { engine } from './engines.mjs';
+import { putWhole } from './safe-file.mjs';
 import { files, folderOf, projectFile } from './workbench.mjs';
 
-const MAX_SCRIPT = 512e3, MAX_MODEL = 64e6, TIME = 30000;
-export const EXPORTS = ['stl', 'obj', 'glb', '3mf', 'step'];
+const SCRIPT = 'model.sculta', MAX_SCRIPT = 512e3, MAX_MODEL = 64e6, TIME = 30000;
+/// How Sculta is asked and how its answers read is in adapters/sculta.mjs; which files, limits and folders is here.
+const sculta = () => job('sculta', 'geometry');
+export const EXPORTS = parts.get('sculta')?.geometry.formats ?? [], STARTER = parts.get('sculta')?.geometry.starter ?? '';
+export const sizesOf = (text) => sculta().sizes(text);
 const NAME = /^[^/\\.][^/\\]{0,79}$/; // one simple name part
-
-/// A small part to begin with: the sizes on top become sliders under Customize.
-export const STARTER = `# A wall bracket. The sizes below show as sliders under Customize.
-units("mm")
-width = 60   # 20..200
-depth = 40   # 10..120
-thick = 5    # 2..20
-hole = 3     # 1..10
-_base = box(width, depth, thick)
-_wall = box(width, thick, depth, at=(0, depth/2 - thick/2, depth/2))
-bracket = _base | add(_wall) | cut(cyl(hole, thick*3), at=(-width/4, -depth/6, 0)) | cut(cyl(hole, thick*3), at=(width/4, -depth/6, 0))
-`;
 
 /// Sculta as Smia found it under Engines, or null.
 export async function program() {
-  const s = (await engines()).find((e) => e.id === 'sculta');
+  if (!parts.has('sculta')) return null; const s = await engine('sculta');
   return s?.ready && s.program && fs.existsSync(s.program) ? { program: s.program, version: s.version || '' } : null;
 }
 
 /// Sculta's own short guide to its language, for the AI's first 3D message. Asked once for each program.
 const guides = new Map();
 async function guideOf(p) {
-  if (!guides.has(p.program)) { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smia-3d-')); try { const r = await run(p.program, ['spec'], tmp); guides.set(p.program, r.code === 0 ? r.stdout.slice(0, 8000) : ''); } finally { fs.rmSync(tmp, { recursive: true, force: true }); } }
+  if (!guides.has(p.program)) { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smia-3d-')); try { const r = await run(p.program, sculta().guide(), tmp); guides.set(p.program, r.code === 0 ? r.stdout.slice(0, 8000) : ''); } finally { fs.rmSync(tmp, { recursive: true, force: true }); } }
   return guides.get(p.program);
 }
 
@@ -57,18 +51,6 @@ export function placeFor(key, name, kinds) {
   return { real: want, name: n };
 }
 
-/// The sizes on top of a script: `name = number`, with an optional "# low..high" after it.
-export function sizesOf(text) {
-  const out = [];
-  for (const [i, line] of String(text).split('\n').entries()) {
-    const m = /^([A-Za-z][\w]*)\s*=\s*(-?\d+(?:\.\d+)?)\s*(?:#\s*(-?\d+(?:\.\d+)?)\s*\.\.\s*(-?\d+(?:\.\d+)?))?\s*(?:#.*)?$/.exec(line);
-    if (!m) continue;
-    const value = Number(m[2]), low = m[3] !== undefined ? Number(m[3]) : value > 0 ? Math.min(value, value / 4) : value * 4, high = m[4] !== undefined ? Number(m[4]) : value > 0 ? value * 4 : Math.max(1, -value / 4);
-    out.push({ name: m[1], value, low: Math.min(low, value), high: Math.max(high, value), line: i });
-  }
-  return out;
-}
-const unitOf = (text) => /^\s*units\(\s*"(m|cm|mm|um|in|ft)"\s*\)/m.exec(String(text))?.[1] || 'm';
 
 function run(prog, args, cwd) {
   return new Promise((done) => {
@@ -86,33 +68,28 @@ export async function build(key, body = {}, { find = program } = {}) {
   const p = await find(); if (!p) throw new Error('Sculta was not found on this computer. Get it under Settings › Engines.');
   const text = scriptOf(key, body), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smia-3d-'));
   try {
-    fs.writeFileSync(path.join(tmp, 'model.sculta'), text);
-    const args = ['eval', '--no-fs', '--json', ...(body.scene ? ['--scene'] : []), '--out', 'model.stl,model.glb', '--draw', 'drawing.svg', '--render', 'views.png', '--view', 'quad', '--size', '900', 'model.sculta'];
+    fs.writeFileSync(path.join(tmp, SCRIPT), text);
+    const scene = Boolean(body.scene), { args, files: made } = sculta().build({ script: SCRIPT, scene });
     const started = Date.now(), r = await run(p.program, args, tmp), ms = Date.now() - started;
     if (r.code === 'time') return { ok: false, error: 'Sculta took longer than ' + TIME / 1000 + ' seconds and was stopped.', ms };
-    let j = null; try { j = JSON.parse(r.stdout); } catch { /* not JSON */ }
-    if (!j?.ok) return { ok: false, error: String(j?.error || r.stderr || 'Sculta could not build this script').trim().slice(0, 2000), strict: r.code === 3, ms };
-    const parts = j.parts || {}, named = Object.keys(parts).filter((n) => !n.startsWith('_')), last = /only the last part \('([^']+)'\)/.exec(r.stderr)?.[1] ?? named.at(-1), shown = body.scene ? Object.values(parts) : [parts[last] ?? Object.values(parts).at(-1)].filter(Boolean);
-    const lo = [0, 1, 2].map((k) => Math.min(...shown.map((s) => s.bbox_min?.[k] ?? 0))), hi = [0, 1, 2].map((k) => Math.max(...shown.map((s) => s.bbox_max?.[k] ?? 0)));
-    const read = (f) => { const at = path.join(tmp, f); return fs.existsSync(at) && fs.statSync(at).size <= MAX_MODEL ? fs.readFileSync(at) : null; };
-    const stl = read('model.stl'), glb = read('model.glb'), svg = read('drawing.svg'), png = read('views.png');
-    return {
-      ok: true, ms, units: unitOf(text), part: body.scene ? '' : last || '', parts: Object.keys(parts).filter((n) => !n.startsWith('_')).length || Object.keys(parts).length,
-      size: hi.map((h, k) => Math.round((h - lo[k]) * 1000) / 1000), tris: shown.reduce((s, x) => s + (x.tris || 0), 0), watertight: shown.every((x) => x.watertight),
-      volume: shown.reduce((s, x) => s + (x.volume || 0), 0), warnings: (j.warnings || []).map(String).slice(0, 20), sizes: sizesOf(text),
-      stl: stl?.toString('base64') ?? null, glb: glb?.toString('base64') ?? null, drawing: svg?.toString('utf8') ?? null, views: png?.toString('base64') ?? null,
-    };
+    const said = sculta().read(r, { scene }); if (!said.ok) return { ...said, ms };
+    const read = (f, as) => { const at = path.join(tmp, f); return fs.existsSync(at) && fs.statSync(at).size <= MAX_MODEL ? fs.readFileSync(at).toString(as) : null; };
+    return { ...said, ms, units: sculta().units(text), sizes: sculta().sizes(text), stl: read(made.stl, 'base64'), glb: read(made.glb, 'base64'), drawing: read(made.drawing, 'utf8'), views: read(made.views, 'base64') };
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
 /// One saved script, as text.
-export function readScript(key, { name } = {}) { return { name, text: scriptOf(key, { name }) }; }
+const stampOf = (text) => createHash('sha256').update(text).digest('hex');
+export function readScript(key, { name } = {}) { const text = scriptOf(key, { name }); return { name, text, stamp: stampOf(text) }; }
 
-/// Save the script the owner wrote, in the project. A new one is made where they named it.
-export function save(key, { name, text, fresh } = {}) {
+/// Save the script the owner wrote, in the project. A new one is made where they named it. `was` is the stamp of the
+/// file the page opened: when an agent, an editor or another window changed it since, nothing is written over it.
+export function save(key, { name, text, fresh, was } = {}) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_SCRIPT) throw new Error('Nothing to save');
-  const at = placeFor(key, name, ['sculta']); if (fresh && fs.existsSync(at.real)) throw new Error(at.name + ' is already there; choose another name');
-  fs.mkdirSync(path.dirname(at.real), { recursive: true }); fs.writeFileSync(at.real, text); return { saved: at.name };
+  const at = placeFor(key, name, ['sculta']); fs.mkdirSync(path.dirname(at.real), { recursive: true });
+  if (typeof was === 'string' && fs.existsSync(at.real) && stampOf(fs.readFileSync(at.real, 'utf8')) !== was) throw Object.assign(new Error(at.name + ' was changed somewhere else since you opened it, so it was not saved. Your text is still here.'), { conflict: true });
+  try { putWhole(at.real, text, { fresh: Boolean(fresh) }); } catch (e) { throw e.code === 'EEXIST' ? new Error(at.name + ' is already there; choose another name') : e; }
+  return { saved: at.name, stamp: stampOf(text) };
 }
 
 /// Export the model next to its script, as STL, OBJ, GLB, 3MF or STEP.
@@ -121,9 +98,8 @@ export async function exportModel(key, { name, text, format, scene } = {}, { fin
   const p = await find(); if (!p) throw new Error('Sculta was not found on this computer. Get it under Settings › Engines.');
   const source = scriptOf(key, { name, text }), out = placeFor(key, String(name).replace(/\.sculta$/i, '.' + format), [format]), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smia-3d-'));
   try {
-    fs.writeFileSync(path.join(tmp, 'model.sculta'), source);
-    const r = await run(p.program, ['eval', '--no-fs', ...(scene ? ['--scene'] : []), '--out', 'model.' + format, 'model.sculta'], tmp);
-    const made = path.join(tmp, 'model.' + format); if (r.code !== 0 || !fs.existsSync(made)) throw new Error(String(r.stderr || 'Sculta could not export this model').trim().slice(0, 600));
-    fs.mkdirSync(path.dirname(out.real), { recursive: true }); fs.copyFileSync(made, out.real); return { exported: out.name };
+    fs.writeFileSync(path.join(tmp, SCRIPT), source);
+    const { args, file } = sculta().export({ script: SCRIPT, format, scene }), r = await run(p.program, args, tmp), made = path.join(tmp, file); if (r.code !== 0 || !fs.existsSync(made)) throw new Error(String(r.stderr || 'Sculta could not export this model').trim().slice(0, 600));
+    fs.mkdirSync(path.dirname(out.real), { recursive: true }); putWhole(out.real, fs.readFileSync(made)); return { exported: out.name };
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

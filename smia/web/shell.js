@@ -68,6 +68,6 @@
       })); $('help-text').replaceChildren(around, el('p', 'muted', 'Say in the chat what you want, or put it on the board. The AIs do the work, and what needs you shows on the right.'), table(HELP), kinds(), el('h2', null, 'Keys'), table(KEYS)); $('help-box').showModal(); if (at === 'kinds') { $('help-kinds').scrollIntoView(); $('help-kinds').focus({ preventScroll: true }); } else $('help-text').scrollTop = 0; }
   $('help').addEventListener('click', () => help()); $('close-help').addEventListener('click', () => $('help-box').close()); $('help-box').addEventListener('click', (e) => { if (e.target === $('help-box')) $('help-box').close(); });
 
-  mode(recall('smia-mode') || 'advanced'); setInterval(project, 8000);
+  mode(recall('smia-mode') || 'advanced'); window.smia.every(8000, project, () => box.offsetParent !== null); // only while the project card is on screen
   window.smia.shell = { project, help, keys, tick: () => { card(); window.smia.work?.tick(); }, engine: (v) => { window.smia.ais.fill(pick, v); } };
 })();

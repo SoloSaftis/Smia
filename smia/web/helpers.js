@@ -44,7 +44,7 @@
   const input = (key, hint, of = form.h, type = 'text') => { const i = el('input'); i.type = type; i.id = 'helper-' + key; i.placeholder = hint; i.setAttribute('aria-label', hint); i.value = of[key] ?? ''; i.addEventListener('input', () => { of[key] = type === 'number' ? Number(i.value) : i.value; }); return i; };
   const choose = (key, options, of = form.h) => { const s = el('select'); s.id = 'helper-' + key; s.setAttribute('aria-label', key); for (const [v, n] of options) s.append(new Option(n, v)); s.value = of[key]; s.addEventListener('change', () => { of[key] = s.value; paint(true); }); return s; };
   const sw = (key, on, fn) => { const t = toggle(on ? 'On' : 'Off', on, (v) => { fn(v); paint(true); }); t.id = 'helper-' + key; return t; };
-  const row = (title, line, ...ends) => { const r = el('div', 'row'), d = el('div'); d.append(el('b', null, title), el('p', 'muted', line)); r.append(d, ...ends); return r; };
+  const row = (title, line, ...ends) => { const r = el('div', 'row'), d = el('div'); d.append(el('b', null, title), el('p', 'muted', line)); r.append(d, ...window.smia.named(title, ...ends)); return r; };
   function edit(h, lend, password = '') { form = { id: h.id, had: h.hasPassword, password, lend: lend || Boolean(h.folder), h: structuredClone({ ...blank, ...h, engine: data.assistant.engine }) }; say(''); paint(true); $('helper-name').focus(); }
   function schedule(h) {
     const fields = [choose('when', Object.entries(WHEN), h)];
@@ -111,14 +111,16 @@
   // A running job's newest step, sent by the server as an AG-UI ACTIVITY_SNAPSHOT; anything else is ignored.
   const progress = (h) => { const a = h?.busy && h.activity; return a?.type === 'ACTIVITY_SNAPSHOT' && a.activityType === 'progress' && typeof a.content?.text === 'string' && a.content.text ? plainly(a.content.text) : ''; };
   // What it wants to change in the folder: look at each, then yes or no.
-  const WHAT = { new: 'New', changed: 'Changed', removed: 'Remove' }, DONE = { done: 'Done', no: 'Not done', held: 'Left alone', back: 'Taken back' }, shownText = {};
+  const WHAT = { new: 'New', changed: 'Changed', removed: 'Remove' }, DONE = { done: 'Done', no: 'Not done', held: 'Left alone', back: 'Taken back' }, shownText = new Map();
+  // The files looked at last, and never more than about two million characters: older ones are read again when opened.
+  function keepText(key, text) { shownText.delete(key); shownText.set(key, text); let size = 0; for (const [k, t] of [...shownText].reverse()) { size += t?.length || 0; if (size > 2e6 && k !== key) shownText.delete(k); } while (shownText.size > 40) shownText.delete(shownText.keys().next().value); }
   function wishes(r, h) {
     const d = el('div', 'wishes'), waits = r.changes.filter((c) => c.state === 'waits'), did = r.changes.filter((c) => c.state === 'done'), decide = (files, yes) => act({ action: 'decide', id: h.id, run: r.id, files: files.map((c) => c.path), yes });
     d.append(el('b', null, waits.length ? (waits.length === 1 ? 'One file waits for your yes' : waits.length + ' files wait for your yes') : 'Changed files'));
     for (const c of r.changes.slice(0, open['all' + r.id] ? undefined : 50)) {
       const key = h.id + r.id + c.path, line = el('details'), s = el('summary'), body = el('div'); s.append(el('span', 'tag' + (c.what === 'removed' ? ' ask' : c.what === 'new' ? ' good' : ''), WHAT[c.what]), ' ' + c.path); if (c.state !== 'waits') s.append(el('small', 'muted', ' · ' + DONE[c.state])); if (c.note) body.append(el('p', 'err', c.note));
-      const fill = () => { const t = shownText[key]; body.querySelector('.diff')?.remove(); body.querySelector('.none')?.remove(); if (t === undefined) return; body.prepend(t ? window.smia.diff(t.replace(/\n$/, '')) : el('p', 'muted none', 'This is not text, or it is too long to show here.')); };
-      line.open = Boolean(open[key]); line.addEventListener('toggle', async () => { open[key] = line.open; if (line.open && shownText[key] === undefined) { try { shownText[key] = (await post('/api/helpers', { assistant: owner, action: 'preview', id: h.id, run: r.id, files: [c.path] })).text; } catch { shownText[key] = null; } fill(); } }); fill();
+      const fill = () => { const t = shownText.get(key); body.querySelector('.diff')?.remove(); body.querySelector('.none')?.remove(); if (!shownText.has(key)) return; body.prepend(t ? window.smia.diff(t.replace(/\n$/, '')) : el('p', 'muted none', 'This is not text, or it is too long to show here.')); };
+      line.open = Boolean(open[key]); line.addEventListener('toggle', async () => { open[key] = line.open; if (line.open && !shownText.has(key)) { let failed = ''; try { keepText(key, (await post('/api/helpers', { assistant: owner, action: 'preview', id: h.id, run: r.id, files: [c.path] })).text ?? null); } catch (e) { failed = e.message; } fill(); if (failed) body.prepend(el('p', 'err none', 'It could not be shown now: ' + failed + ' Close it and open it again to try once more.')); } }); fill();
       const b = el('div', 'btns'); if (c.state === 'waits') b.append(button('Yes, do it', () => decide([c], true), 'main'), button('No', () => decide([c], false))); else if (c.state === 'done') b.append(button('Take it back', () => act({ action: 'undo', id: h.id, run: r.id, files: [c.path] }))); else if (c.state === 'held') b.append(button('Try again', () => act({ action: 'retry', id: h.id, run: r.id, files: [c.path] }), 'main'), button('Let it go', () => act({ action: 'dismiss', id: h.id, run: r.id, files: [c.path] }))); body.append(b); line.append(s, body); d.append(line);
     }
     if (r.changes.length > 50 && !open['all' + r.id]) d.append(button('Show all ' + r.changes.length, () => { open['all' + r.id] = true; paint(true); })); if (r.moreChanges) d.append(el('p', 'muted', r.moreChanges + ' more were too many to keep. Run it again after these.'));
@@ -347,7 +349,7 @@
     return nav;
   }
   async function look() { const id = at; if (!one()) return; try { const r = await post('/api/helpers', { assistant: owner, action: 'open', id }); if (id !== at) return; const notes = inside2?.edit; inside2 = { ...r, ...(notes !== undefined ? { edit: notes, stamp: inside2.stamp } : {}) }; paint(true); } catch { /* the page says it when the server is gone */ } }
-  async function tell(h, text) { if (!text) return; words[h.id] = ''; low = true; if (!await act({ action: 'say', id: h.id, text })) { words[h.id] = text; paint(true); } $('helper-say')?.focus(); }
+  async function tell(h, text) { if (!text) return; words[h.id] = ''; low = true; if (!await act({ action: 'say', id: h.id, text })) { words[h.id] = [text, words[h.id]].filter(Boolean).join('\n'); paint(true); } $('helper-say')?.focus(); }
   const size = (n) => (n < 1000 ? n + ' bytes' : n < 1e6 ? Math.round(n / 1000) + ' KB' : (n / 1e6).toFixed(1) + ' MB');
   async function fetchFile(h, f) { try { const r = await post('/api/helpers', { assistant: owner, action: 'file', id: h.id, name: f.name }), bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)); let text = null; if (bytes.length < 300000 && !bytes.includes(0)) try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { /* no text */ } if (at !== h.id || !inside2) return; inside2.shown = { name: f.name, text, bytes }; paint(true); } catch (e) { say(e.message, true); paint(true); } }
   async function giveFiles(h, list) { for (const f of list) { if (f.size > 8e6) { say(f.name + ' is bigger than 8 MB', true); continue; } try { const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); const r = await post('/api/helpers', { assistant: owner, action: 'give', id: h.id, name: f.name, data: btoa(s) }); say(r.name + ' is in its folder. Tell it what to do with it.'); } catch (e) { say(e.message, true); } } await look(); paint(true); }
@@ -856,5 +858,5 @@
     },
     any: () => all?.assistants.some(a => ['starting', 'working'].includes(a.status))
   };
-  let turn = 0; setInterval(() => { if (window.smia.showing('helpers') || window.smia.helpers.any() ? true : ++turn % 10 === 0) if (!document.hidden) load(); }, 3000); load();
+  let turn = 0; window.smia.every(3000, () => { if (window.smia.showing('helpers') || window.smia.helpers.any() ? true : ++turn % 10 === 0) return load(); }); load(); // paused while Smia is hidden
 })();

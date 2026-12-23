@@ -1,6 +1,6 @@
 # Smia
 
-A local-first workbench for you and your AI agents, version 0.1.4. One window holds your projects and
+A local-first workbench for you and your AI agents, version 0.1.5. One window holds your projects and
 their task boards, a chat with your agents (Claude Code, Codex, or a small model on your own computer),
 AI assistants that run jobs for you in their own containers, and the tools they use.
 

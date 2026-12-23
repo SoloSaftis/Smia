@@ -133,7 +133,7 @@ async function main() {
   if (review.code !== 0) return done('unfinished','The work is there, but the check of it did not finish.',{outcome:'partial',...(review.late ? {} : {fault:true})});
   if (review.answer.verdict !== 'pass') return done('unfinished','The check found: '+review.answer.report,{outcome:'wrong'});
   // What was checked must be what is handed in.
-  if (job.review !== false) { snapshot('add','-A','--','.'); const touched = snapshot('diff','--cached','--name-only','--diff-filter=MDT',tree); if (touched) return done('unfinished','The check changed files itself ('+touched.split('\n').slice(0,5).join(', ')+'), so it does not count. The work is kept.',{outcome:'partial'}); }
+  if (job.review !== false) { snapshot('add','-A','--','.'); const touched = snapshot('diff','--cached','--name-only','--no-renames','--diff-filter=MDT',tree); if (touched) return done('unfinished','The check changed files itself ('+touched.split('\n').slice(0,5).join(', ')+'), so it does not count. The work is kept.',{outcome:'partial'}); }
   if (!edited) return done('done','No change needed. '+report+' · Checked: '+review.answer.report);
   if (!await stillOurs()) return done('unfinished','The task was stopped or given to another before the work was collected. The work is kept.',{outcome:'partial'});
   const commit = store.add(tree,sha,job);

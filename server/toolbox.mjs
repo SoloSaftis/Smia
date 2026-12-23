@@ -30,7 +30,7 @@ export const imageOf = (tool) => (tool.kind === 'image' ? `docker.io/${tool.imag
 export const runnable = (tool) => Boolean(tool.pin && !tool.secrets && (tool.kind === 'image' ? /^mcp\/[a-z0-9._-]+$/i.test(tool.image) && /^sha256:[a-f0-9]{64}$/.test(tool.pin) : RUNTIME[tool.kind] && tool.package));
 
 export class Toolbox {
-  #running = new Map(); #fetching = new Map();
+  #running = new Map(); #fetching = new Map(); #opening = new Map(); #round = 0;
   constructor({ program } = {}) { this.program = program; } // tests give a program of their own
   async #engine() {
     const e = this.program ?? await findEngine();
@@ -53,16 +53,24 @@ export class Toolbox {
     return Boolean(done);
   }
 
+  /// The tool, started once however many ask for it at the same moment: they wait for the same start.
   async #open(id, tool, folder) {
+    for (let going; (going = this.#opening.get(id));) { const box = await going; if (box.pin === tool.pin && !box.gone) return box; }
     const old = this.#running.get(id);
     if (old && old.pin === tool.pin && !old.gone) return old;
     if (old) this.#stop(id);
-    if (this.#running.size >= MAX_RUNNING) {
+    // A tool that is still starting has its place too.
+    if (new Set([...this.#running.keys(), ...this.#opening.keys()]).size >= MAX_RUNNING) {
       const idle = [...this.#running].filter(([, b]) => !b.waiting.size).sort((a, b) => a[1].used - b[1].used)[0];
       if (!idle) throw new Error(`${MAX_RUNNING} tools are busy now; try again in a moment`);
       this.#stop(idle[0]);
     }
-    const e = await this.#engine(), name = `todoboard-tool-${crypto.randomBytes(6).toString('hex')}`;
+    const start = this.#begin(id, tool, folder); this.#opening.set(id, start);
+    try { return await start; } finally { this.#opening.delete(id); }
+  }
+  async #begin(id, tool, folder) {
+    const round = this.#round, e = await this.#engine(), name = `todoboard-tool-${crypto.randomBytes(6).toString('hex')}`;
+    if (round !== this.#round) throw new Error('The tool was stopped');
     const box = { name, pin: tool.pin, waiting: new Map(), next: 1, used: Date.now(), gone: false, buffer: '', errors: '' };
     box.child = spawn(e, containerArgs(tool, { name, folder }), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const end = (why) => { box.gone = true; clearInterval(box.timer); for (const w of box.waiting.values()) w.fail(new Error(why)); box.waiting.clear(); if (this.#running.get(id) === box) this.#running.delete(id); };
@@ -119,5 +127,5 @@ export class Toolbox {
     const kill = setTimeout(() => box.child.kill(), 3000); kill.unref();
   }
   stopTool(name) { for (const id of [...this.#running.keys()]) if (JSON.parse(id).at(-1) === name) this.#stop(id); }
-  stopAll() { for (const id of [...this.#running.keys()]) this.#stop(id); }
+  stopAll() { this.#round++; for (const id of [...this.#running.keys()]) this.#stop(id); }
 }

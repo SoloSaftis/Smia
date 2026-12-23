@@ -12,8 +12,8 @@
 
   // ---- Showing, size and tabs
   function toggle(on = panel.hidden) {
-    panel.hidden = !on; remember('smia-panel', on ? '1' : '0'); $('toggle-panel')?.setAttribute('aria-pressed', String(on));
-    if (on) { key = window.smia.key(); paint(); } else clearTimeout(timer);
+    panel.hidden = !on; remember('smia-panel', on ? '1' : '0'); window.smia.wake(); $('toggle-panel')?.setAttribute('aria-pressed', String(on));
+    if (on) { key = window.smia.key(); paint(); } else { clearTimeout(timer); if (panel.contains(document.activeElement)) $('toggle-panel')?.focus(); }
   }
   panel.style.height = (recall('smia-panel-height') || 260) + 'px';
   panel.querySelector('.panel-drag').onpointerdown = (e) => {
@@ -119,9 +119,22 @@
       }
       screenEl.replaceChildren(out); if (low) screenEl.scrollTop = screenEl.scrollHeight;
     }
+    // Read only while somebody can see it. Out of sight it gets one small sign of life now and then, so a long command
+    // goes on, and what it wrote meanwhile is read when it is shown again.
+    const shown = (k) => k === key && tab === 'term' && !panel.hidden && !document.hidden;
+    function rest(t) {
+      clearTimeout(t.resting);
+      t.resting = setTimeout(async () => {
+        if (of.get(t.key) !== t || !t.id || !t.alive || t.reading) return; if (shown(t.key)) { pump(t.key); return; }
+        try { if (!(await post(api0(t.key, '/term'), { action: 'keep', id: t.id })).alive) return; } catch (e) { if (e.answered) return; }
+        rest(t);
+      }, 45000);
+    }
+    document.addEventListener('visibilitychange', () => { if (key && shown(key)) pump(key); });
     async function pump(k) {
       const t = of.get(k); if (!t || t.reading) return; t.reading = true;
       while (t.id && of.get(k) === t) {
+        if (!shown(k)) { t.reading = false; return rest(t); }
         try { const r = await post(api0(k, '/term'), { action: 'read', id: t.id, since: t.since }); if (of.get(k) !== t) return; t.since = r.next; t.alive = r.alive; if (r.out) write(t, r.out, (reply) => send(reply, t)); if (k === key && tab === 'term') draw(t); if (!r.alive) { t.reading = false; return paintTools(); } }
         catch (e) { t.alive = false; t.reading = false; t.note = e.message; if (k === key && tab === 'term') { paintTools(); draw(t); } return; }
       }
@@ -143,6 +156,8 @@
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'c') { navigator.clipboard?.writeText(getSelection().toString()); e.preventDefault(); return; }
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v') return; // the paste event sends it
       if (e.ctrlKey && e.key === '`') return; // the panel's own shortcut
+      // Shift+Tab always leaves the terminal, and a shell that has ended takes no keys at all.
+      if ((e.key === 'Tab' && e.shiftKey) || !of.get(key)?.alive) return;
       let d = null;
       if (e.ctrlKey && !e.altKey && e.key.length === 1 && /[a-z@[\\\]^_]/i.test(e.key)) d = String.fromCharCode(e.key.toUpperCase().charCodeAt(0) & 31);
       else if (KEYS[e.key]) d = KEYS[e.key]; else if (e.key.length === 1 && !e.metaKey) d = (e.altKey ? '\x1b' : '') + e.key;
@@ -150,13 +165,13 @@
     }
     function paintTools() {
       if (tab !== 'term') return; const t = of.get(key); tools.replaceChildren();
-      if (t?.note) tools.append(el('span', 'muted', t.note)); else if (t?.id) tools.append(el('span', 'muted', t.alive ? 'In the project\'s folder · Ctrl+Shift+C/V to copy and paste' : 'The shell has ended'));
+      if (t?.note) tools.append(el('span', 'muted', t.note)); else if (t?.id) tools.append(el('span', 'muted', t.alive ? 'In the project\'s folder · Ctrl+Shift+C/V to copy and paste · Shift+Tab to leave' : 'The shell has ended'));
       const again = el('button', null, t?.id ? 'New terminal' : 'Open a terminal'); again.type = 'button'; again.addEventListener('click', async () => { if (t?.id) await stop(); start(); }); tools.append(again);
       if (t?.id) { const x = el('button', null, 'Close'); x.type = 'button'; x.addEventListener('click', stop); tools.append(x); }
     }
     return {
       show() {
-        screenEl = el('div', 'term'); screenEl.tabIndex = 0; screenEl.setAttribute('role', 'log'); screenEl.setAttribute('aria-label', 'Terminal: type here to write to the shell');
+        screenEl = el('div', 'term'); screenEl.tabIndex = 0; screenEl.setAttribute('role', 'log'); screenEl.setAttribute('aria-label', 'Terminal: type here to write to the shell. Shift+Tab leaves it.');
         screenEl.onkeydown = key2; screenEl.onpaste = (e) => { e.preventDefault(); send(e.clipboardData.getData('text').replace(/\r?\n/g, '\r')); };
         body.replaceChildren(screenEl); const t = of.get(key);
         if (!t && !attached.has(key)) { attached.add(key); const k = key; post(api('/term'), { action: 'list' }).then((r) => { const own = (r.terminals || []).find((x) => x.alive); if (!own || of.has(k)) return; const z = size(); of.set(k, Object.assign(blank(z.cols, z.rows), { key: k, id: own.id, alive: true })); if (k === key && tab === 'term') term.show(); else pump(k); }).catch(() => {}); }
@@ -240,7 +255,7 @@
   $('toggle-panel').addEventListener('click', () => toggle());
   addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === '`') { e.preventDefault(); toggle(); } });
   addEventListener('hashchange', () => { const k = window.smia.key(); if (k !== key && !panel.hidden) { key = k; paint(); } });
-  setInterval(() => { const k = window.smia.key(); if (k && k !== key && !panel.hidden) { key = k; paint(); } }, 1000);
+  window.smia.every(1000, () => { const k = window.smia.key(); if (k && k !== key) { key = k; paint(); } }, () => !panel.hidden); // only while the panel is open
   window.smia.panel = { toggle, problem, show: (t) => { tab = t; toggle(true); }, term };
   if (recall('smia-panel') === '1') toggle(true);
 })();

@@ -79,14 +79,34 @@
     if (m.text) d.append(rich(m.text)); if (m.files?.length) d.append(shownFiles(m.files));
     if (live) { const w = el('div', 'working'), l = el('div'), t = el('small', 'took', lasted(m.at)); t.dataset.from = m.at; l.append(el('b', null, m.steps?.length ? m.steps.at(-1) : 'Thinking…'), t); w.append(el('i', 'spin'), l, el('i', 'moving')); d.append(w); }
     if (m.stopped) d.append(el('p', 'muted', 'Stopped.'));
-    if (m.error) { const c = el('div', 'trouble'), b = el('div', 'btns'); c.setAttribute('role', 'alert'); c.append(el('b', null, 'That did not work'), el('p', null, m.error)); if (m.log) { const x = el('details'); x.append(el('summary', null, 'Show log'), el('pre', null, m.log)); c.append(x); } if (newest) b.append(button('Try again', () => act({ action: 'again', ...may() }))); c.append(b); d.append(c); }
+    if (m.error) { const c = el('div', 'trouble'), b = el('div', 'btns'); c.setAttribute('role', 'alert'); c.append(el('b', null, 'That did not work'), el('p', null, m.error)); if (m.log) { const x = el('details'); x.append(el('summary', null, 'Show log'), el('pre', null, m.log)); c.append(x); } if (newest) b.append(button('Try again', () => act({ action: 'again', at: m.at, ...may() }))); c.append(b); d.append(c); }
     if (!mine && !live && m.until) d.append(el('small', 'muted', 'Took ' + lasted(m.at, m.until))); return d;
   }
   const shownFiles = (ids) => { const c = el('div', 'clips'); for (const id of ids) { const n = id.split('/').pop(); if (/\.(png|jpe?g|gif|webp)$/i.test(n)) { const i = el('img'); i.src = '/api/' + encodeURIComponent(key) + '/attach?id=' + encodeURIComponent(id); i.alt = n; i.title = n; c.append(i); } else c.append(el('span', 'clip', n)); } return c; };
   // A Try again or Send now that met a moved server keeps that exact action, so its "Send to" button replays it.
   async function showOlder() { const id = chat?.id; if (!id) return; try { const r = await get(url(id) + '&older=1'); if (chat?.id === id) older = { id, text: r.text }; } catch (e) { note = e.message; } paint(); }
   async function act(body) { const id = chat?.id; note = ''; moved = null; if (!id) return; try { await post(url(), { id, ...body }); } catch (e) { note = e.message; if (e.moved && chat?.id === id) moved = { id, to: e.moved, body }; } if (chat?.id === id) { await pull(true); paint(); } plan(); }
-  async function takeBack(q) { const id = chat.id; try { const out = await post(url(), { action: 'unqueue', id, at: q.at }); if (chat?.id !== id) return; text.value = [out.text, text.value].filter(Boolean).join('\n'); files.push(...(out.files || []).map((f) => ({ id: f, name: f.split('/').pop() }))); paintClips(); text.focus(); } catch (e) { note = e.message; } await pull(true); }
+  // A waiting message comes back into the draft of its own chat, also when the owner has gone to another one meanwhile.
+  function putBack(to, m) {
+    const found = (m.files || []).map((f) => ({ id: f, name: f.split('/').pop() }));
+    if (to === place()) { text.value = [m.text, text.value].filter(Boolean).join('\n'); files.push(...found); paintClips(); }
+    else { drafts[to] = [m.text, drafts[to]].filter(Boolean).join('\n'); clipsOf[to] = [...(clipsOf[to] || []), ...found]; }
+  }
+  // Asked back while the connection broke: the chat itself tells later whether it still waits, was sent, or was taken out.
+  const unsure = new Map();
+  function settleUnsure(c) {
+    for (const [at, { to, q }] of unsure) {
+      if (to !== key + '/' + c.id) continue; unsure.delete(at);
+      const sent = c.messages.some((m) => m.by === 'you' && m.at >= at && m.text.includes(q.text || '') && (q.files || []).every((f) => m.files?.includes(f)));
+      if (!sent && !(c.queue || []).some((x) => x.at === at)) putBack(to, q);
+    }
+  }
+  async function takeBack(q) {
+    const id = chat.id, to = place();
+    try { putBack(to, await post(url(), { action: 'unqueue', id, at: q.at })); if (to === place()) text.focus(); }
+    catch (e) { if (!e.answered) unsure.set(q.at, { to, q }); if (to === place()) note = e.message; }
+    if (chat?.id === id) { await pull(true); paint(); plan(); }
+  }
   const waiting = () => { const q = chat?.queue || []; if (!q.length) return []; const out = q.map((m) => { const d = el('div', 'msg mine waits'), b = el('div', 'btns'); if (m.text) d.append(rich(m.text)); if (m.files) d.append(shownFiles(m.files)); if (m.mode && m.mode !== chat.mode) d.append(el('small', 'muted', m.mode === 'work' ? 'May change files' : 'Only asks')); b.append(button('Edit', () => takeBack(m)), button('Remove', () => act({ action: 'unqueue', at: m.at, drop: true }))); d.append(b); return d; }), l = el('p', 'muted', chat.busy ? 'Waits: it is read when this answer is done. ' : 'Not sent yet. '); l.append(button(chat.busy ? 'Stop and send now' : 'Send now', () => act({ action: 'now' }))); return [...out, l]; };
   // Only what changed is drawn again, so selected text and open lists stay while an answer comes in.
   function paint() {
@@ -112,8 +132,18 @@
     if (engine && !usable()) { const n = el('p', 'err', (NAMES[engine] || engine) + ' is not available right now, so nothing is sent. ' + (chat ? 'Set it up again, or press New to talk to another AI.' : 'Set it up again, or choose another AI here.')); n.setAttribute('role', 'status'); more.append(n); }
     gone.replaceChildren(); if (chat && !busy && (chat.messages?.length || 0) >= 4) gone.append(button('Compact', () => act({ action: 'compact' }))); if (chat?.compact) gone.append(button('Older part', showOlder));
     if (older && older.id === chat?.id) { const d = el('details'); d.id = 'chat-older'; d.open = true; d.append(el('summary', null, 'Put aside, word for word'), el('p', 'muted', 'Kept only on this computer, in ' + chat.compact.file + '. The AI gets this summary instead: ' + chat.compact.summary.slice(0, 600)), el('pre', null, older.text || 'Nothing.'), button('Close', () => { older = null; paint(); })); more.append(d); }
-    if (chat && !busy) gone.append(twice('Delete', async () => { const id = chat.id; await post(url(), { action: 'remove', id }).catch(() => {}); if (chat?.id === id) { asked++; chat = null; } await reload(); paint(); }));
+    if (chat && !busy) gone.append(twice('Delete', removeChat));
     text.placeholder = busy ? 'Add more. It is read when this answer is done.' : mode === 'work' && !local ? 'Say what to do. It may change files in this project.' : 'Write to ' + NAMES[engine] + '…';
+  }
+  async function removeChat() {
+    const id = chat.id, k = key; note = '';
+    try { await post(url(), { action: 'remove', id }); } catch (e) { if (chat?.id === id && k === key) { note = 'Not deleted: ' + e.message; paint(); } return; }
+    if (k !== key) return;
+    if (chat?.id === id) { // words written there stay, and stay meant for the same AI
+      const words = text.value, clipped = files, who = chat.engine; asked++; chat = null; takeUp();
+      if (!text.value && !files.length && (words || clipped.length)) { text.value = words; files = clipped; paintClips(); fresh.engine = who; }
+    }
+    await reload(); paint();
   }
   // "My own server" moved since this chat began: send there only after the owner presses the button for that exact address.
   let sending = false, asked = 0, moved = null, goMoved = '';
@@ -125,25 +155,29 @@
     const from = k + '/' + (old || ''), here = () => k === key && (chat?.id || '') === (old || ''); text.value = ''; delete drafts[from]; delete clipsOf[from];
     try {
       const { id } = await post('/api/' + encodeURIComponent(k) + '/chat', body, held[k]); if (!here()) return;
-      const more = text.value; if (more) drafts[k + '/' + id] = more; clipsOf[k + '/' + id] = files; await open(id, old ? true : 'new'); await reload();
+      // From here the box belongs to that chat, so what is typed while it is read stays, and goes to the same AI.
+      if (old) chat.busy = true; else { chat = { id, engine: body.engine, mode: body.mode, asks: body.asks, messages: [], queue: [], busy: true }; delete drafts[from]; delete clipsOf[from]; }
+      await open(id, true); await reload();
     } catch (e) { // the words are never lost
-      if (here()) { files = [...sent, ...files]; paintClips(); note = e.message; moved = e.moved ? { id: old, to: e.moved } : null; text.value = text.value ? say + '\n' + text.value : say; paint(); } else { drafts[from] = say; clipsOf[from] = [...sent, ...(clipsOf[from] || [])]; }
+      if (here()) { files = [...sent, ...files]; paintClips(); note = e.message; moved = e.moved ? { id: old, to: e.moved } : null; text.value = text.value ? say + '\n' + text.value : say; paint(); } else { drafts[from] = [say, drafts[from]].filter(Boolean).join('\n'); clipsOf[from] = [...sent, ...(clipsOf[from] || [])]; }
     } finally { sending = false; }
   }
   async function open(id, moved) {
-    const k = key, mine = ++asked; if (chat?.id !== id && !moved) keepDraft();
-    let c = null; try { c = await get(url(id)); } catch { /* removed */ }
+    const k = key, mine = ++asked;
+    let c = null; try { c = await get(url(id)); } catch { /* removed, or the server is away */ }
     if (k !== key || mine !== asked) return;
-    const other = (chat?.id || '') !== id; chat = c; if (other && c) takeUp(); if (moved === 'new') { delete drafts[k + '/']; delete clipsOf[k + '/']; } // only the draft that became this chat
-    if (c) remember('smia-chat-' + k, id); if (moved && c) readReply(c); paint(); log.scrollTop = log.scrollHeight; plan();
+    // The chat, its AI and the draft change together, or not at all.
+    if (!c) { if (!moved) note = 'That chat could not be opened. Try again in a moment.'; pick.value = chat?.id || ''; paint(); plan(); if (!moved) reload(); return; }
+    if ((chat?.id || '') !== id) { keepDraft(); note = ''; chat = c; takeUp(); } else chat = c;
+    settleUnsure(c); remember('smia-chat-' + k, id); if (moved) readReply(c); paint(); log.scrollTop = log.scrollHeight; plan();
   }
   async function pull(all) {
     const id = chat?.id, k = key, mine = asked; if (!id) return;
-    try { const c = await get(url(id) + '&rev=' + (all ? '' : chat.rev || '')); if (!c || chat?.id !== id || k !== key || mine !== asked) return; const { mode, asks } = chat, done = chat.busy && !c.busy; chat = c; if (!c.busy) { chat.mode = mode; chat.asks = asks; } if (done) { reload(); readReply(c); } paint(); } catch { /* the page says when the server is gone */ }
+    try { const c = await get(url(id) + '&rev=' + (all ? '' : chat.rev || '')); if (!c || chat?.id !== id || k !== key || mine !== asked) return; const { mode, asks } = chat, done = chat.busy && !c.busy; chat = c; if (!c.busy) { chat.mode = mode; chat.asks = asks; } settleUnsure(c); if (done) { reload(); readReply(c); } paint(); } catch { /* the page says when the server is gone */ }
   }
   async function reload() { const k = key; try { const l = await get(url()); if (k === key) { list = l; paint(); } } catch { /* later */ } }
-  function plan() { clearTimeout(timer); if (box.hidden || !key) return; timer = setTimeout(async () => { if (chat?.busy) await pull(); plan(); }, chat?.busy ? 700 : 1500); }
-  setInterval(() => { for (const t of log.querySelectorAll('.working .took')) t.textContent = lasted(t.dataset.from); }, 1000);
+  function plan() { clearTimeout(timer); if (box.hidden || !key) return; timer = setTimeout(async () => { if (chat?.busy || unsure.size) await pull(); plan(); }, chat?.busy ? 700 : 1500); }
+  window.smia.every(1000, () => { for (const t of log.querySelectorAll('.working .took')) t.textContent = lasted(t.dataset.from); }, () => !$('chat').hidden); // only while the chat is open
   window.smia.rich = rich;
   window.smia.chat = {
     async show(k) {

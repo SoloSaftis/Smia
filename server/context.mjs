@@ -4,7 +4,7 @@
 //   task      what is known about one task             the task itself on the board (notes, handoffs)
 // A file in the folder is used; one in its "off" folder is kept but not used. Agents read, only the
 // owner writes (on the page, or with any text editor).
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -141,15 +141,21 @@ export function contextSizes(key) {
     coordinator: { pieces: coordinator, chars: sum(coordinator), tokens: coordinator.reduce((n, p) => n + p.tokens, 0), budget: s.coordinator, used: sum(coordinator, (p) => p.counted), texts: Object.fromEntries([['rules', rules], ['notes', few.text], ['board', board], ['wiki', wiki]]) } };
 }
 
+/// How many files Git knows here: 0 without Git, null when it did not answer in time. Never waited for by anything else.
+const countFiles = (root, limit) => new Promise((done) => { execFile('git', ['-C', root, 'ls-files'], { encoding: 'utf8', maxBuffer: 64e6, timeout: limit, killSignal: 'SIGKILL', windowsHide: true }, (e, out) => done(e ? (e.killed ? null : 0) : out.split('\n').filter(Boolean).length)); });
+/// The Context page: all of contextFor, and the count of files.
+export async function contextPage(key, { limit = 5000 } = {}) {
+  const [files, page] = await Promise.all([countFiles(rootOf(findList(key).file), limit), contextFor(key)]);
+  page.found.files = files; return page;
+}
 export function contextFor(key) {
   const where = folders(key), { text, left } = contextParts(key), few = forCoordinator(key), file = findList(key).file, s = settingsOf(key);
   const root = rootOf(file);
   const tasks = Object.entries(load(file).docs).filter(([p]) => p.startsWith('tasks/')).map(([, d]) => d), n = (...s) => tasks.filter((t) => s.includes(t.status ?? 'todo')).length;
-  let files = 0; try { files = execFileSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean).length; } catch { /* no Git */ }
   const { coordinator: { texts, ...small }, agents } = contextSizes(key);
   return { rules: rulesOf(key), builtIn: BUILT_IN, limit: s.agent, preview: text, left, small: { limit: s.coordinator, text: coordinatorPrompt(key), left: few.left }, given: given(file),
     settings: s, sizes: { agents, coordinator: small }, restore: points(projectPlace(file)), wiki: projectWiki(key),
-    found: { open: n('todo', 'in_progress', 'waiting'), done: n('done'), files, programs: engineLine().replace(/^[^:]*: /, '').replace(/ \([^)]*\)/g, '').replace(/\.$/, '').split(', ').filter(Boolean) }, places: Object.entries(where).map(([scope, folder]) => ({ scope, folder, entries: read(folder) })),
+    found: { open: n('todo', 'in_progress', 'waiting'), done: n('done'), files: 0, programs: engineLine().replace(/^[^:]*: /, '').replace(/ \([^)]*\)/g, '').replace(/\.$/, '').split(', ').filter(Boolean) }, places: Object.entries(where).map(([scope, folder]) => ({ scope, folder, entries: read(folder) })),
     // Files agent programs read by themselves: shown so nothing is written twice, never changed here.
     own: ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'].map((f) => path.join(root, f)).filter((f) => fs.existsSync(f)) };
 }

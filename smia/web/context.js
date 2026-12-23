@@ -59,7 +59,7 @@
   }
   // ---- How much they get, and how big it is now
   const number = (label, id, value, min, max, fn) => { const i = el('input'); i.type = 'number'; i.id = id; i.min = min; i.max = max; i.step = 100; i.value = value; i.setAttribute('aria-label', label); i.addEventListener('change', () => { const v = Number(i.value); if (Number.isInteger(v) && v >= min && v <= max) fn(v); else { say('A whole number from ' + min.toLocaleString() + ' to ' + max.toLocaleString(), true); paint(); } }); return i; };
-  const option = (title, line, control) => { const r = el('div', 'row'), d = el('div'); d.append(el('b', null, title), el('p', 'muted', line)); r.append(d, control); return r; };
+  const option = (title, line, control) => window.smia.rowOf(title, [line], control);
   const setting = (change, done) => send({ scope: 'settings', settings: change }, done || 'Saved. It counts from the next task or message.');
   function budget() {
     const s = data.settings; if (!s) return [];
@@ -121,7 +121,7 @@
     }
     out.append(...wiki(), ...start());
     const f = data.found, row = (t, line) => { const r = el('div', 'row'), d = el('div'); d.append(el('b', null, t), el('p', 'muted', line)); r.append(d); return r; };
-    out.append(el('h2', null, 'What they see by themselves'), row('The board', f.open + (f.open === 1 ? ' open task, ' : ' open tasks, ') + f.done + ' done'), row('The project\'s files', f.files ? f.files + (f.files === 1 ? ' file' : ' files') : 'No files under Git yet'), row('Programs on this computer', f.programs.join(', ') || 'Not told. Turn it on under Settings, Engines.'));
+    out.append(el('h2', null, 'What they see by themselves'), row('The board', f.open + (f.open === 1 ? ' open task, ' : ' open tasks, ') + f.done + ' done'), row('The project\'s files', f.files ? f.files + (f.files === 1 ? ' file' : ' files') : f.files === null ? 'Git did not answer, so they are not counted' : 'No files under Git yet'), row('Programs on this computer', f.programs.join(', ') || 'Not told. Turn it on under Settings, Engines.'));
     const g = el('details'); g.id = 'given'; g.append(el('summary', null, 'What they were given lately' + (data.given.length ? ' (' + data.given.length + ')' : '')), el('p', 'muted', data.given.length ? 'Long handovers show how much was cut from the log. Kept only on this computer; the newest 15 of each project. What else a program reads by itself is not seen here.' : 'Nothing yet. When an AI starts on a task or you chat with one, you see here what it was told.'));
     for (const x of data.given) { const d = el('details', 'one'), s = el('summary'), n = x.notes?.length || 0; s.append(el('b', null, x.to), document.createTextNode(' · ' + x.about + ' · ' + window.smia.clock(x.at) + ' · ' + (n ? n + (n === 1 ? ' note' : ' notes') : 'no notes') + (x.left?.length ? ', ' + x.left.length + ' left out' : ''))); d.append(s, ...(x.left?.length ? [el('p', 'muted', 'Left out: ' + x.left.join(', '))] : []), el('pre', null, x.text)); g.append(d); }
     if (data.given.length) { const b = el('div', 'btns'); b.append(button('Forget these', () => send({ scope: 'given' }, 'Forgotten.'))); g.append(b); } out.append(g);

@@ -7,7 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { config } from './store.mjs';
+import { parts } from './adapters/index.mjs';
+import { hold } from './lock.mjs';
+import { patience } from './patience.mjs';
+import { config, withLock } from './store.mjs';
 import { programEnv, programOf, smiaFolder, writeJson } from './settings.mjs';
 
 const run = promisify(execFile);
@@ -110,14 +113,16 @@ export class AiService {
   }
 
   #wanted; #running = new Map(); #devices = null; #server; #load = null; #check = null;
-  constructor({ program = PROGRAM, fetcher = fetch } = {}) { this.program = program; this.fetcher = fetcher; }
+  constructor({ program = PROGRAM, fetcher = fetch, still } = {}) { this.program = program; this.fetcher = fetcher; this.still = still; }
 
   settings() {
     let s = {}; try { s = JSON.parse(fs.readFileSync(path.join(smiaFolder(), 'ai.json'), 'utf8')); } catch { /* not set up yet */ }
     return { ...DEFAULTS, ...s, boards: Array.isArray(s.boards) ? s.boards.filter((b) => typeof b === 'string') : [] };
   }
-  #save(settings) {
-    writeJson(path.join(smiaFolder(), 'ai.json'), settings);
+  /// Only these fields, over what is stored now: another window may have changed the others meanwhile.
+  #save(change) {
+    const file = path.join(smiaFolder(), 'ai.json');
+    return withLock(file, () => { const now = this.settings(), next = { ...now, ...(typeof change === 'function' ? change(now) : change) }; writeJson(file, next); return next; });
   }
   models() {
     let names; try { names = fs.readdirSync(modelFolder()); } catch { return []; }
@@ -127,11 +132,12 @@ export class AiService {
   async #program() {
     const wanted = programOf('llama', process.env.TODO_AI_SERVER); if (this.#server && this.#wanted === wanted) return this.#server;
     this.#wanted = wanted;
-    const opt = path.join(os.homedir(), '.local/opt'), build = (n) => Number(n.match(/b(\d+)/)?.[1] ?? 0);
-    let own = []; try { own = fs.readdirSync(opt).filter((n) => /^llama\.cpp/.test(n)).sort((a, b) => build(b) - build(a)).map((n) => path.join(opt, n, 'llama-server')); } catch { /* none */ }
+    const llama = parts.get('llama')?.runner; if (!llama) return null;
+    const opt = path.join(os.homedir(), ...llama.folder);
+    let own = []; try { own = llama.newest(fs.readdirSync(opt)).map((at) => path.join(opt, ...at)); } catch { /* none */ }
     for (const p of [wanted, ...own, 'llama-server']) if (p) try {
-      const { stdout, stderr } = await run(p, ['--list-devices'], { timeout: 15000 });
-      this.#devices = [...`${stdout}\n${stderr}`.matchAll(/^ {2}(\w+): (.+?) \((\d+) MiB, (\d+) MiB free\)$/gm)].map((m) => ({ id: m[1], name: m[2].replace(/ \(RADV[^)]*\)/, ''), megabytes: Number(m[3]) }));
+      const { stdout, stderr } = await run(p, llama.probe(), { timeout: 15000 });
+      this.#devices = llama.devices(`${stdout}\n${stderr}`);
       return this.#server = p;
     } catch { /* the next one */ }
     return null;
@@ -187,15 +193,15 @@ export class AiService {
   async change({ action, ...given }) {
     const s = this.settings();
     if (action === 'set') {
-      const next = { ...s };
+      const next = {}, boards = (l) => [...l.filter((b) => b !== given.board), ...(given.on ? [given.board] : [])];
       if (given.source !== undefined) { if (!['model', 'address', 'off'].includes(given.source)) throw new Error('model, address or off'); next.source = given.source; }
       if (given.model !== undefined) { if (!this.models().some((m) => m.file === given.model)) throw new Error('That model is not here'); next.model = given.model; }
       if (given.device !== undefined) { await this.#program(); if (given.device && !this.#devices?.some((d) => d.id === given.device)) throw new Error('That graphics card is not here'); next.device = given.device; }
       if (given.url !== undefined) { const url = String(given.url).trim().replace(/\/+$/, '').replace('//localhost:', '//127.0.0.1:'); if (!LOCAL.test(url) || Number(url.match(LOCAL)[1]) > 65535) throw new Error('Only a program on this computer: http://127.0.0.1: and its port number'); next.url = url; }
       if (given.name !== undefined) { if (given.name && !NAME.test(given.name)) throw new Error('That is not a model name'); next.name = given.name; }
-      if (given.board !== undefined) { if (!config().projects.some((p) => p.key === given.board)) throw new Error('No such board'); next.boards = [...s.boards.filter((b) => b !== given.board), ...(given.on ? [given.board] : [])]; }
-      if (next.source === 'model' && next.boards.length) await this.#environment(next);
-      this.#save(next);
+      if (given.board !== undefined) { if (!config().projects.some((p) => p.key === given.board)) throw new Error('No such board'); next.boards = boards(s.boards); }
+      const whole = { ...s, ...next }; if (whole.source === 'model' && whole.boards.length) await this.#environment(whole);
+      this.#save((now) => ({ ...next, ...(next.boards ? { boards: boards(now.boards) } : {}) }));
     } else if (action === 'check') await this.#try(s);
     else if (action === 'download') await this.download(given.link, 8e9);
     else if (action === 'cancel') await this.cancel();
@@ -214,7 +220,7 @@ export class AiService {
       child.stdout.on('data', (d) => { text += d; }); child.stderr.on('data', (d) => { err += d; }); child.on('error', fail);
       child.on('close', () => { clearTimeout(timer); this.#check = null; try { done(JSON.parse(text.trim().split('\n').at(-1))); } catch { fail(new Error(err.trim().split('\n').at(-1).slice(0, 300) || 'The model gave no answer')); } });
     });
-    const now = this.settings(); this.#save({ ...now, results: { ...now.results, [name]: { ...out, at: new Date().toISOString() } } });
+    this.#save((now) => ({ results: { ...now.results, [name]: { ...out, at: new Date().toISOString() } } }));
   }
 
   async download(link, limit = Infinity) {
@@ -224,7 +230,7 @@ export class AiService {
     if (this.models().some(x => x.file === m.file)) throw new Error('That model is already here');
     if (!RUNNABLE.test(m.file)) throw new Error('Smia can only run model files named with letters, digits, dots, dashes and underscores. Choose another file.');
     const job = this.#load = { id: crypto.randomUUID(), link, file: m.file, done: 0, bytes: 0, error: '', stop: new AbortController() };
-    const where = [m.folder, m.file].filter(Boolean).join('/');
+    const where = [m.folder, m.file].filter(Boolean).join('/'); let free;
     try {
       const tree = await huggingFace(this.fetcher, 'api/models/' + m.repo + '/tree/' + m.revision + (m.folder ? '/' + m.folder : ''));
       const entry = (await tree.json()).find(e => e.path === where);
@@ -236,27 +242,30 @@ export class AiService {
       job.bytes = entry.size;
       fs.mkdirSync(modelFolder(), { recursive: true });
       const part = path.join(modelFolder(), '.' + sum + '.part');
+      // From looking at the part until it is a model or put away, no other Smia writes to it.
+      free = hold(path.join(modelFolder(), '.' + sum + '.busy')); if (!free) throw new Error('Another Smia on this computer is downloading this model already');
+      if (this.models().some(x => x.file === m.file)) throw new Error('That model is already here');
       const old = fs.lstatSync(part, { throwIfNoEntry: false });
       if (old && (!old.isFile() || old.nlink !== 1)) throw new Error('Unsafe partial file');
       // A part larger than the file is damaged: start again. One of exactly the right size only needs its check.
       if (old && old.size > entry.size) fs.rmSync(part, { force: true });
       job.done = old && old.size <= entry.size ? old.size : 0;
-      const free = fs.statfsSync(modelFolder());
-      if (free.bavail * free.bsize < (entry.size - job.done) * 1.1) throw new Error('There is not enough room on the disk');
-      job.task = this.#transfer(job, part, sum, m.repo + '/resolve/' + m.revision + '/' + where);
+      const disk = fs.statfsSync(modelFolder());
+      if (disk.bavail * disk.bsize < (entry.size - job.done) * 1.1) throw new Error('There is not enough room on the disk');
+      job.task = this.#transfer(job, part, sum, m.repo + '/resolve/' + m.revision + '/' + where).finally(free);
       return { id: job.id };
     } catch (e) {
-      if (this.#load === job) this.#load = null;
+      free?.(); if (this.#load === job) this.#load = null;
       throw e;
     }
   }
   async #transfer(job, part, sum, url) {
-    const signal = job.stop.signal;
+    const p = patience(job.stop.signal, this.still), signal = p.signal;
     let fd, discard = false;
     try {
       // Everything already here (Smia stopped between the last byte and the check): asking for more would only get "416".
       const whole = job.done === job.bytes;
-      const file = whole ? null : await huggingFaceFile(this.fetcher, url, { signal, headers: job.done ? { Range: 'bytes=' + job.done + '-' } : {} });
+      const file = whole ? null : await p.race(huggingFaceFile(this.fetcher, url, { signal, headers: job.done ? { Range: 'bytes=' + job.done + '-' } : {} }));
       signal.throwIfAborted();
       if (whole) { /* nothing to fetch */ }
       else if (file.status !== 206) job.done = 0;
@@ -266,7 +275,7 @@ export class AiService {
       fd = fs.openSync(part, fs.constants.O_CREAT | fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW || 0) |
         (job.done ? 0 : fs.constants.O_TRUNC), 0o600);
       let checked = false;
-      for await (const chunk of file?.body ?? []) {
+      for await (const chunk of file ? p.body(file.body ?? []) : []) {
         signal.throwIfAborted();
         if (job.done + chunk.length > job.bytes) { discard = true; throw new Error('The file is larger than announced'); }
         hash.update(chunk);
@@ -303,7 +312,7 @@ export class AiService {
       }
       job.complete = true;
       this.#load = null;
-    } catch (e) { job.error = signal.aborted ? 'Cancelled' : e.message; }
+    } catch (e) { job.error = job.stop.signal.aborted ? 'Cancelled' : e.message; }
     finally {
       if (fd !== undefined) fs.closeSync(fd);
       if (discard) try { fs.rmSync(part, { force: true }); } catch { job.error ||= 'Could not remove the partial file'; }

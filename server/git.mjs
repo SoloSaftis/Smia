@@ -126,7 +126,7 @@ async function pushAs(root, args, urls) {
   if (!(await remotes(root)).includes(remote)) return { ok: false, text: `This project has no place called "${remote}" to send to.` };
   const head = await git(root, ['rev-parse', '--verify', 'HEAD']); if (!head.ok || head.text.trim() !== id) return { ok: false, text: MOVED };
   const p = await plan(root); if (p.error) return { ok: false, text: p.error };
-  if (p.remote !== remote || p.dest !== dest || p.setUp !== setUp || (setUp && (await git(root, ['config', '--get', `branch.${p.branch}.merge`])).ok)) return { ok: false, text: MOVED };
+  if (p.id !== id || p.remote !== remote || p.dest !== dest || p.setUp !== setUp || (setUp && (await git(root, ['config', '--get', `branch.${p.branch}.merge`])).ok)) return { ok: false, text: MOVED };
   const now = await urlsOf(root, remote);
   if (!Array.isArray(urls) || !now || now.length !== urls.length || now.some((u, i) => u !== urls[i])) return { ok: false, text: `Where "${remote}" sends to changed after you confirmed, so nothing was sent. Press Push again.` };
   return send(root, p);

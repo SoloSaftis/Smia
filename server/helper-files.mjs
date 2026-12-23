@@ -37,6 +37,8 @@ function placeOf(folder, name) {
   let at = folder; for (const p of parts.slice(0, -1)) { at = path.join(at, p); const s = look(at); if (s && !s.isDirectory()) throw new Error('A link or file is in the way'); } return path.join(folder, ...parts);
 }
 const state = (f) => { const s = look(f); return !s ? null : s.isFile() ? print(f) : 'other'; };
+const MEANWHILE = 'You changed this file in the meantime, so it was left as it is';
+const still = (f, was) => { const now = state(f); if (now === 'other') throw new Error(NOT_PLAIN); if (now !== was) throw new Error(MEANWHILE); };
 const NOT_PLAIN = 'A link, folder or device stands in place of this file now, so it was left as it is';
 /// Copies an ordinary file without following a link at `from`, into a new file `to`; returns its fingerprint.
 function copyPlain(from, to, mode = 0o600) {
@@ -47,14 +49,15 @@ function copyPlain(from, to, mode = 0o600) {
     return h.digest('hex');
   } finally { fs.closeSync(fd); if (out !== null) fs.closeSync(out); }
 }
-function put(from, to, mode, want) { fs.mkdirSync(path.dirname(to), { recursive: true }); const next = path.join(path.dirname(to), `.smia-${randomBytes(6).toString('hex')}`); try { if (copyPlain(from, next) !== want) throw new Error('The file changed while it was copied, so it was left as it is'); fs.chmodSync(next, mode); const s = look(to); if (s && !s.isFile()) throw new Error(NOT_PLAIN); fs.renameSync(next, to); } catch (e) { fs.rmSync(next, { force: true }); throw e; } }
+/// `was`: the fingerprint the file must still have right before it is replaced (null: there is none yet).
+function put(from, to, mode, want, was) { fs.mkdirSync(path.dirname(to), { recursive: true }); const next = path.join(path.dirname(to), `.smia-${randomBytes(6).toString('hex')}`); try { if (copyPlain(from, next) !== want) throw new Error('The file changed while it was copied, so it was left as it is'); fs.chmodSync(next, mode); still(to, was); if (was === null) { try { fs.linkSync(next, to); fs.rmSync(next); return; } catch (e) { if (e.code === 'EEXIST') throw new Error(MEANWHILE); still(to, was); } } fs.renameSync(next, to); } catch (e) { fs.rmSync(next, { force: true }); throw e; } }
 /// Does one approved change. A file the owner changed in the meantime is left alone, and so is anything that is not
 /// an ordinary file (a link, a folder, a device): it is never followed, copied or removed.
 export function apply({ folder, copy, before, was }, c) {
   const to = placeOf(folder, c.path), now = state(to); if (now === 'other') throw new Error(NOT_PLAIN); if (now !== (was[c.path] ?? null)) throw new Error('You changed this file in the meantime, so it was left as it is');
   if (now) { const keep = path.join(before, c.path); fs.mkdirSync(path.dirname(keep), { recursive: true, mode: 0o700 }); fs.rmSync(keep, { force: true }); if (copyPlain(to, keep) !== now) { fs.rmSync(keep, { force: true }); throw new Error('You changed this file in the meantime, so it was left as it is'); } }
-  if (c.what === 'removed') { const s = look(to); if (!s?.isFile()) throw new Error(NOT_PLAIN); fs.rmSync(to); return; } const from = path.join(copy, c.path); if (state(from) !== c.print) throw new Error('The assistant\'s version is no longer there');
-  put(from, to, now ? look(to).mode & 0o777 : 0o644, c.print);
+  if (c.what === 'removed') { still(to, now); fs.rmSync(to); return; } const from = path.join(copy, c.path); if (state(from) !== c.print) throw new Error('The assistant\'s version is no longer there');
+  put(from, to, now ? look(to).mode & 0o777 : 0o644, c.print, now);
 }
 /// For trying a change again: the file as it is now becomes what the change replaces, and is kept for taking it back.
 /// Only an ordinary file, or no file at all, can be built on.
@@ -62,7 +65,7 @@ export function rebase({ folder, was }, c) { const now = state(placeOf(folder, c
 /// Takes an approved change back, unless the file was changed again since.
 export function undo({ folder, before, was }, c) {
   const to = placeOf(folder, c.path); if (state(to) !== c.print) throw new Error('This file was changed again since, so it was left as it is');
-  if (!was[c.path]) { fs.rmSync(to); return; } const keep = path.join(before, c.path); put(keep, to, look(to)?.mode & 0o777 || look(keep).mode & 0o777, was[c.path]);
+  if (!was[c.path]) { fs.rmSync(to); return; } const keep = path.join(before, c.path); put(keep, to, look(to)?.mode & 0o777 || look(keep).mode & 0o777, was[c.path], c.print);
 }
 // ---- The assistant's own folder, for the owner's page. The assistant can put links in it, so none is followed.
 export function filesIn(work) { let all; try { all = walk(work, 5000).files; } catch { return []; } return all.slice(0, 200).flatMap((n) => { const s = look(path.join(work, n)); return s?.isFile() ? [{ name: n, bytes: s.size, at: s.mtime.toISOString() }] : []; }).sort((a, b) => (a.at < b.at ? 1 : -1)); }

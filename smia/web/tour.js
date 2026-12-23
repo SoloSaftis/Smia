@@ -44,7 +44,7 @@
     }
     const c = document.body.classList; was = { view: window.smia.view(), side: window.smia.side(), noRight: c.contains('no-right'), showRight: c.contains('show-right') };
     was.key = key; was.restore = restore;
-    steps = list; at = 0; box.showModal(); show();
+    steps = list; at = 0; box.showModal(); show(); window.smia.wake();
   }
   /// Puts everything back as it was before.
   const shut = () => { const d = $('settings'); if (d.dataset.tour) { delete d.dataset.tour; d.close(); } };
@@ -83,7 +83,7 @@
     }
     card.style.left = Math.max(8, Math.min(W - w - 8, x)) + 'px'; card.style.top = Math.max(8, Math.min(H - h - 8, y)) + 'px';
   }
-  box.addEventListener('close', back); addEventListener('pagehide', () => { if (box.open) box.close(); back(); }); addEventListener('resize', place); setInterval(place, 700); // pages arrive a little later
+  box.addEventListener('close', back); addEventListener('pagehide', () => { if (box.open) box.close(); back(); }); addEventListener('resize', place); window.smia.every(700, place, () => box.open); // pages arrive a little later
   box.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); });
   window.smia.tour = { begin, wanted, want, run, setting };
 })();

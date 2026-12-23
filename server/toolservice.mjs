@@ -15,7 +15,7 @@ export const box = new Toolbox();
 export function projectFolder(file) {
   const dir = path.dirname(file), own = path.basename(dir) === '.todo', root = own ? path.dirname(dir) : dir;
   if (own) return root; // never a bigger repository around the project
-  try { return execFileSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { return null; }
+  try { return execFileSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { return null; }
 }
 
 const stored = (file, name) => { const tools = load(file).docs['meta/summary']?.tools; return tools && Object.hasOwn(tools, name) ? tools[name] : null; };

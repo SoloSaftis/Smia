@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { having } from './adapters/index.mjs';
 import { findJava, ghidraHere, memoryFor } from './ghidra.mjs';
 import { records, recipes } from './install.mjs';
 import { programEnv, startOf, settings, smiaFolder, writeJson } from './settings.mjs';
@@ -65,39 +66,49 @@ export function engines(fresh = false) {
   if (looking && !fresh && Date.now() - looked < 30000) return looking;
   looked = Date.now(); const mine = look(); mine.catch(() => { looking = null; }); return looking = mine;
 }
+/// One engine, without looking for all the others: from the last look when that is recent, else only this one.
+export async function engine(id) {
+  if (looking && Date.now() - looked < 30000) return (await looking).find((e) => e.id === id) ?? null;
+  const e = ENGINES.find((x) => x.id === id); return e ? lookFor(e, { env: programEnv(), own: settings().paths, flat: boxed() }) : null;
+}
+/// How to start a found program that works in `folder`: [program, ...first arguments].
+export function startIn(program, folder) { const h = having('host').find((p) => p.host.owns(program)); return h ? h.host.launch(program, folder) : startOf(program); }
+/// The programs that came another way (Flatpak), asked at most once a look and only when one is needed: id → version.
+function boxed() {
+  let asked = null;
+  return () => asked ??= Promise.all(having('host').map(async ({ host }) => { try { const [program, ...args] = host.list(); return [...host.read((await run(program, args, { timeout: 10000 })).stdout)]; } catch { return []; /* not here */ } })).then((all) => new Map(all.flat()));
+}
 async function look() {
-  const env = programEnv(), own = settings().paths;
-  let flat = new Map();
-  try { flat = new Map((await run('flatpak', ['list', '--app', '--columns=application,version'], { timeout: 10000 })).stdout.split('\n').map((l) => l.split('\t'))); } catch { /* no Flatpak */ }
-  const list = await Promise.all(ENGINES.map(async (e) => {
-    const base = { id: e.id, name: e.name, group: e.group, use: e.use, link: e.link, path: own[e.id] ?? '' }, mine = records()[e.id];
-    if (e.id === 'ghidra') { // known from its files; starting it takes long
-      let g = null; try { g = ghidraHere(); } catch { /* cannot be read */ } const extra = { ghidra: g ? { folder: g.folder, memory: g.memory, java: g.java, min: g.min, window: g.window, old: g.old } : { folder: '', memory: memoryFor(), java: null, min: 25 } };
-      return g ? { ...base, ...extra, ready: Boolean(g.java), version: g.version, program: g.program } : { ...base, ...extra, ready: false, version: '', program: '' };
-    }
-    // What Smia installed is known without starting it.
-    if (mine && fs.existsSync(mine.program) && (!own[e.id] || own[e.id] === mine.program) && !['unity', 'rust'].includes(e.id)) return { ...base, path: '', ready: !recipes[e.id]?.java || Boolean(findJava(recipes[e.id].java)), version: mine.version, program: mine.program };
-    for (const program of own[e.id] ? [own[e.id]] : [...e.names, ...e.places()]) {
-      // These two servers are contacted over HTTP only. Starting their CLI
-      // just to populate Settings can wake a local service.
-      if (e.id === 'ollama' || e.id === 'lmstudio') {
-        const paths = path.isAbsolute(program) ? [program] : env.PATH.split(path.delimiter).filter(Boolean)
-          .map(dir => path.join(dir, program + (process.platform === 'win32' ? '.exe' : '')));
-        const found = paths.find(file => { try { return fs.statSync(file).isFile(); } catch { return false; } });
-        if (found) return { ...base, ready: true, version: '', program: found };
-        continue;
-      }
-      if (!e.args) { if (fs.existsSync(program)) return { ...base, ready: true, version: '', program }; continue; } // starting it would open its window
-      try {
-        const { stdout, stderr } = await run(startOf(program)[0], [...startOf(program).slice(1), ...(e.id === 'docker' ? ['--context', 'default'] : []), ...e.args], { env, timeout: 10000, cwd: home, windowsHide: true });
-        return { ...base, ready: true, version: (e.id === 'llama' && program.match(/b\d{4,}/)?.[0]) || (`${stdout}\n${stderr}`.match(/\d+\.\d+(?:\.\d+)*/)?.[0] ?? `${stdout}\n${stderr}`.match(/\bb?\d{4,}\b/)?.[0] ?? ''), program };
-      } catch { /* the next one */ }
-    }
-    const app = [e.flatpak].flat().find((f) => f && flat.has(f)); if (app && !own[e.id]) return { ...base, ready: true, version: String(flat.get(app)).split('-')[0], program: `flatpak run ${app}` };
-    return { ...base, ready: false, version: '', program: '' };
-  }));
+  const o = { env: programEnv(), own: settings().paths, flat: boxed() }, list = await Promise.all(ENGINES.map((e) => lookFor(e, o)));
   try { writeJson(FILE(), list.filter((e) => e.ready).map(({ id, name, group, version, program }) => ({ id, name, group, version, program }))); } catch { /* only a hint for agents */ }
   return list;
+}
+async function lookFor(e, { env, own, flat }) {
+  const base = { id: e.id, name: e.name, group: e.group, use: e.use, link: e.link, path: own[e.id] ?? '' }, mine = records()[e.id];
+  if (e.id === 'ghidra') { // known from its files; starting it takes long
+    let g = null; try { g = ghidraHere(); } catch { /* cannot be read */ } const extra = { ghidra: g ? { folder: g.folder, memory: g.memory, java: g.java, min: g.min, window: g.window, old: g.old } : { folder: '', memory: memoryFor(), java: null, min: 25 } };
+    return g ? { ...base, ...extra, ready: Boolean(g.java), version: g.version, program: g.program } : { ...base, ...extra, ready: false, version: '', program: '' };
+  }
+  // What Smia installed is known without starting it.
+  if (mine && fs.existsSync(mine.program) && (!own[e.id] || own[e.id] === mine.program) && !['unity', 'rust'].includes(e.id)) return { ...base, path: '', ready: !recipes[e.id]?.java || Boolean(findJava(recipes[e.id].java)), version: mine.version, program: mine.program };
+  for (const program of own[e.id] ? [own[e.id]] : [...e.names, ...e.places()]) {
+    // These two servers are contacted over HTTP only. Starting their CLI
+    // just to populate Settings can wake a local service.
+    if (e.id === 'ollama' || e.id === 'lmstudio') {
+      const paths = path.isAbsolute(program) ? [program] : env.PATH.split(path.delimiter).filter(Boolean)
+        .map(dir => path.join(dir, program + (process.platform === 'win32' ? '.exe' : '')));
+      const found = paths.find(file => { try { return fs.statSync(file).isFile(); } catch { return false; } });
+      if (found) return { ...base, ready: true, version: '', program: found };
+      continue;
+    }
+    if (!e.args) { if (fs.existsSync(program)) return { ...base, ready: true, version: '', program }; continue; } // starting it would open its window
+    try {
+      const { stdout, stderr } = await run(startOf(program)[0], [...startOf(program).slice(1), ...(e.id === 'docker' ? ['--context', 'default'] : []), ...e.args], { env, timeout: 10000, cwd: home, windowsHide: true });
+      return { ...base, ready: true, version: (e.id === 'llama' && program.match(/b\d{4,}/)?.[0]) || (`${stdout}\n${stderr}`.match(/\d+\.\d+(?:\.\d+)*/)?.[0] ?? `${stdout}\n${stderr}`.match(/\bb?\d{4,}\b/)?.[0] ?? ''), program };
+    } catch { /* the next one */ }
+  }
+  if (e.flatpak && !own[e.id]) { const have = await flat(), app = [e.flatpak].flat().find((f) => have.has(f)); if (app) return { ...base, ready: true, version: String(have.get(app)).split('-')[0], program: `flatpak run ${app}` }; }
+  return { ...base, ready: false, version: '', program: '' };
 }
 /// One line for agents, from the last look: what there is to build with, and where when it is not on PATH.
 export function engineLine() {

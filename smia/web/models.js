@@ -6,12 +6,15 @@
   const { $, el, button, get, post, remember, recall } = window.smia, box = $('view-models');
   const NAMES = { blender: 'Blender', qymcad: 'QymCAD' }, AIS = { claude: 'Claude', codex: 'Codex', local: 'local model', gemini: 'Gemini', grok: 'Grok' };
   const MODES = [['shaded', 'Shaded'], ['clay', 'Clay'], ['wire', 'Wire'], ['views', '4-View'], ['blueprint', 'Blueprint']], VIEWS = [['iso', 'Iso'], ['front', 'Front'], ['top', 'Top']];
-  let data = null, wb = null, shown = null, note = '', bad = false, asked = 0, last = null, find = '';
+  let data = null, wb = null, shown = null, note = '', bad = false, asked = 0, last = null, list = null, find = '';
+  // last and list: the project this page shows and its identity. Everything here goes to that project, also when another
+  // one is chosen, or gets its name, while an answer is on its way.
+  const drafts = new Map(); // text not saved yet, kept while another script or project is open
   // The workbench: the script open now, the last build, and how it is shown.
-  let cur = null, tab = recall('smia-3d-tab') || 'chat', mode = 'shaded', scene = true, building = 0, timer = 0;
+  let cur = null, tab = recall('smia-3d-tab') || 'chat', mode = 'shaded', scene = true, building = 0, reading = 0, timer = 0;
   const cam = { yaw: 0.6, pitch: 0.45, zoom: 1 }; // from above, at an angle
   let talk = { list: [], id: '', chat: null, sending: false, note: '', poll: 0 };
-  const api = (rest = '') => '/api/' + encodeURIComponent(window.smia.key()) + rest;
+  const api = (rest = '') => '/api/' + encodeURIComponent(last) + rest, tell = (body) => post(api('/3d'), body, list);
 
   // ---- Reading models: a flat list of triangles, 9 numbers each.
   function stl(bytes) {
@@ -141,32 +144,38 @@
 
   // ---- The workbench
   async function openScript(name) {
-    const mine = ++asked; cur = { name, text: '', saved: '', result: null, error: '' }; paint();
-    try {
-      const j = await post(api('/3d'), { action: 'read', name }); if (mine !== asked) return;
-      cur.text = cur.saved = String(j.text ?? ''); remember('smia-3d-' + window.smia.key(), name);
-    } catch (e) { if (mine === asked) cur.error = e.message; }
-    if (mine === asked) { paint(); build(); }
+    // The script that is open stays, with its text, until the other one is really here.
+    const mine = ++reading; say('Opening ' + name + '…'); paint();
+    let j; try { j = await tell({ action: 'read', name }); } catch (e) { if (mine === reading) { say(name + ' could not be opened: ' + e.message, true); paint(); } return; }
+    if (mine !== reading) return; keep(); say('');
+    const text = String(j.text ?? ''), own = drafts.get(draftOf(name)); drafts.delete(draftOf(name));
+    cur = { name, text: own?.text ?? text, saved: text, stamp: own?.stamp ?? j.stamp, result: null, error: '' }; remember('smia-3d-' + last, name);
+    if (own) say('Your changes that were not saved are still here.'); paint(); build();
   }
+  const draftOf = (name) => JSON.stringify([last, list, name]);
+  function keep() { if (cur && cur.text !== cur.saved) drafts.set(draftOf(cur.name), { text: cur.text, stamp: cur.stamp }); }
   async function build() {
-    if (!cur || !wb?.sculta) return; const mine = ++building, text = cur.text; cur.busy = true; paintStats();
-    try { const r = await post(api('/3d'), { action: 'build', text, scene }); if (mine !== building) return; cur.result = r; cur.error = r.ok ? '' : r.error; if (r.ok && (r.glb || r.stl)) { let m = null; try { m = r.glb ? glb(bytesOf(r.glb)) : null; } catch { m = null; } cur.tris = m?.tris.length ? m.tris : zUp(stl(bytesOf(r.stl))); cur.colours = m?.tris.length ? m.colours : null; cur.normals = m?.tris.length ? m.normals : null; cur.canvas = null; } }
-    catch (e) { if (mine === building) cur.error = e.message; }
-    if (mine === building) { cur.busy = false; paintView(); paintStats(); paintSizes(); }
+    if (!cur || !wb?.sculta) return; const mine = ++building, on = cur, text = cur.text; cur.busy = true; paintStats();
+    try { const r = await tell({ action: 'build', text, scene }); if (mine !== building || on !== cur) return; cur.result = r; cur.built = text; cur.error = r.ok ? '' : r.error; if (r.ok && (r.glb || r.stl)) { let m = null; try { m = r.glb ? glb(bytesOf(r.glb)) : null; } catch { m = null; } cur.tris = m?.tris.length ? m.tris : zUp(stl(bytesOf(r.stl))); cur.colours = m?.tris.length ? m.colours : null; cur.normals = m?.tris.length ? m.normals : null; cur.canvas = null; } }
+    catch (e) { if (mine === building && on === cur) cur.error = e.message; }
+    if (mine === building && on === cur) { cur.busy = false; paintView(); paintStats(); paintSizes(); }
   }
   const later = () => { clearTimeout(timer); timer = setTimeout(build, 260); };
   function setText(text, how) { cur.text = text; const code = $('code3d'); if (code && code.value !== text) code.value = text; paintSaved(); if (how === 'now') build(); else later(); }
-  async function save() {
-    if (!cur) return; try { await post(api('/3d'), { action: 'save', name: cur.name, text: cur.text }); cur.saved = cur.text; say('Saved ' + cur.name + '.'); } catch (e) { say(e.message, true); }
-    paintSaved(); paintStats();
+  async function save(over) {
+    if (!cur) return; const on = cur, text = cur.text; // what is typed while it is saved is not saved yet
+    try { const r = await tell({ action: 'save', name: on.name, text, ...(over === true ? {} : { was: on.stamp }) }); on.saved = text; on.stamp = r.stamp; on.clash = false; if (on === cur) say('Saved ' + on.name + '.'); }
+    catch (e) { on.clash = e.status === 409 && /changed somewhere else/.test(e.message); if (on === cur) say(e.message, true); }
+    if (on === cur) { paintSaved(); paintStats(); }
   }
+  /// The name of the file it made, or null: only a file from this export is opened afterwards.
   async function exportAs(format) {
-    if (!cur) return; say('Exporting…'); paintStats();
-    try { const r = await post(api('/3d'), { action: 'export', name: cur.name, text: cur.text, scene, format }); say('Exported ' + r.exported + ', next to the script.'); load(true); } catch (e) { say(e.message, true); }
-    paintStats();
+    if (!cur) return null; const on = cur; let made = null; say('Exporting…'); paintStats();
+    try { made = (await tell({ action: 'export', name: on.name, text: on.text, scene, format })).exported; if (on === cur) { say('Exported ' + made + ', next to the script.'); if (last === window.smia.key()) load(true); } } catch (e) { if (on === cur) say(e.message, true); }
+    paintStats(); return on === cur ? made : null;
   }
   async function start(name) {
-    try { await post(api('/3d'), { action: 'save', name, text: wb.starter, fresh: true }); wb.scripts = [...new Set([...wb.scripts, name])].sort(); await openScript(name); } catch (e) { say(e.message, true); paint(); }
+    try { await tell({ action: 'save', name, text: wb.starter, fresh: true }); wb.scripts = [...new Set([...wb.scripts, name])].sort(); await openScript(name); } catch (e) { say(e.message, true); paint(); }
   }
 
   // ---- Talking to the AI: the project's chat, continued, or a new one. It only proposes.
@@ -174,7 +183,7 @@
   const shortOf = (text) => String(text || '').split('\n\n[3D workbench]')[0];
   async function chats() {
     try { const l = await get(api('/chat')); talk.list = Array.isArray(l) ? l : []; } catch { talk.list = []; }
-    const k = window.smia.key(), mine = recall('smia-3d-chat-' + k), project = recall('smia-chat-' + k);
+    const k = last, mine = recall('smia-3d-chat-' + k), project = recall('smia-chat-' + k);
     if (!talk.id || !talk.list.some((c) => c.id === talk.id)) talk.id = [mine, project, [...talk.list].sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))[0]?.id].find((id) => id && talk.list.some((c) => c.id === id)) || ''; // the newest chat when none is remembered
     if (talk.id) await pull(); else { talk.chat = null; paintChat(); }
   }
@@ -183,15 +192,15 @@
     paintChat(); clearTimeout(talk.poll); if (talk.chat?.busy && !box.hidden) talk.poll = setTimeout(pull, 900);
   }
   async function send(words) {
-    const say3 = String(words || '').trim(); if (!say3 || talk.sending || !cur) return; talk.sending = true; talk.note = '';
+    const say3 = String(words || '').trim(), t = talk, k = last; if (!say3 || talk.sending || !cur) return; talk.sending = true; talk.note = '';
     const first = !talk.chat?.messages?.some((m) => m.by === 'you' && m.text.includes('[3D workbench]'));
     const text = say3 + '\n\n[3D workbench] The owner is working on the Sculta script "' + cur.name + '" in Smia\'s 3D page. Answer in a few words, then give the whole changed script in one ```sculta block. Keep the sizes the owner may want to change as `name = number  # low..high` lines on top, name helper shapes with a leading _, and keep units("mm") for parts. The owner decides whether to use it.' +
       (first && wb?.guide ? '\n\nSculta in short:\n' + wb.guide : '') + '\n\nThe script now:\n```sculta\n' + cur.text + '\n```';
     try {
-      const { id } = await post(api('/chat'), { action: 'send', text, files: [], ...(talk.id ? { id: talk.id } : {}), mode: 'look' });
-      talk.id = id; remember('smia-3d-chat-' + window.smia.key(), id); const input = $('ask3d'); if (input) input.value = ''; await chats();
-    } catch (e) { talk.note = e.message; }
-    talk.sending = false; paintChat();
+      const { id } = await post(api('/chat'), { action: 'send', text, files: [], ...(talk.id ? { id: talk.id } : {}), mode: 'look' }, list);
+      t.id = id; remember('smia-3d-chat-' + k, id); if (t !== talk) return; const input = $('ask3d'); if (input && input.value.trim() === say3) input.value = ''; await chats();
+    } catch (e) { t.note = e.message; }
+    t.sending = false; if (t === talk) paintChat();
   }
 
   // ---- Painting: the frame once, then its parts, so typing and sliding never lose their place.
@@ -208,9 +217,14 @@
     const sc = button(scene ? 'Whole scene' : 'Last part', () => { scene = !scene; build(); }); sc.setAttribute('aria-pressed', String(scene)); sc.title = 'Show every named part together, or only the last one'; end.append(sc);
     const pick = el('select'); pick.setAttribute('aria-label', 'Export as'); for (const f of wb?.exports || []) pick.append(new Option('.' + f.toUpperCase(), f));
     const ex = button('Export', () => exportAs(pick.value)); ex.disabled = !r?.ok; end.append(pick, ex);
-    if (data?.programs?.blender) { const b = button('Open in Blender', async () => { await exportAs('glb'); const m = cur.name.replace(/\.sculta$/i, '.glb'); try { await post(api('/3d'), { name: m, with: 'blender' }); say(m + ' opens in Blender, in its own window.'); } catch (e) { say(e.message, true); } paintStats(); }); b.disabled = !r?.ok; end.append(b); }
+    if (data?.programs?.blender) { const b = button('Open in Blender', async () => { const m = await exportAs('glb'); if (!m) return; try { await tell({ name: m, with: 'blender' }); say(m + ' opens in Blender, in its own window.'); } catch (e) { say(e.message, true); } paintStats(); }); b.disabled = !r?.ok; end.append(b); }
     out.push(end); bar.replaceChildren(...out);
-    const msg = $('msg3d'); if (msg) msg.replaceChildren(...(cur.error ? [status('Sculta: ' + cur.error, true)] : note ? [status()] : []));
+    const msg = $('msg3d'); if (msg) msg.replaceChildren(...(cur.error ? [status('Sculta: ' + cur.error, true)] : []), ...(note && (bad || !cur.error) ? [status()] : []), ...(cur.clash ? [clashed()] : []));
+  }
+  /// Changed somewhere else since it was opened: the owner chooses which text stays.
+  function clashed() {
+    const b = el('div', 'btns'), name = cur.name;
+    b.append(button('Open the newer one, without mine', () => { cur.text = cur.saved; openScript(name); }), button('Save mine over it', () => save(true))); return b;
   }
   function paintView() {
     const v = $('view3d'); if (!v || !cur) return; const r = cur.result;
@@ -231,7 +245,9 @@
       const row = el('label', 'size3d'), name = el('span', null, z.name), r = el('input'), n = el('input'), step = Math.abs(z.high - z.low) <= 20 ? 0.1 : 1;
       r.type = 'range'; r.min = z.low; r.max = z.high; r.step = step; r.value = z.value; r.setAttribute('aria-label', z.name);
       n.type = 'number'; n.step = step; n.value = z.value; n.setAttribute('aria-label', z.name + ', exact');
-      const put = (v) => { const all = lines(), line = all[z.line]; if (line === undefined) return; all[z.line] = line.replace(/=\s*-?\d+(?:\.\d+)?/, '= ' + v); setText(all.join('\n')); };
+      const put = (v) => { const all = lines(), own = (l) => new RegExp('^' + z.name + '\\s*=\\s*-?\\d').test(l), same = all.flatMap((l, i) => (own(l) ? [i] : [])), at = own(all[z.line] ?? '') ? z.line : same.length === 1 ? same[0] : -1;
+        if (at < 0) { build(); return; } // the script changed since the sliders were made: look again, change nothing
+        all[at] = all[at].replace(/=\s*-?\d+(?:\.\d+)?/, '= ' + v); setText(all.join('\n')); };
       r.addEventListener('input', () => { n.value = r.value; put(r.value); }); n.addEventListener('change', () => { if (n.value === '' || !Number.isFinite(+n.value)) return; r.value = n.value; put(n.value); });
       row.append(name, r, n); out.push(row);
     }
@@ -242,7 +258,7 @@
     const pick = el('select'); pick.setAttribute('aria-label', 'Which chat');
     pick.append(new Option('New chat with your AI', ''));
     for (const x of talk.list) pick.append(new Option((String(x.title || 'Chat').split('[3D workbench]')[0].trim() || 'Chat') + ' · ' + (AIS[x.engine] || x.engine), x.id));
-    pick.value = talk.id; pick.addEventListener('change', () => { talk.id = pick.value; remember('smia-3d-chat-' + window.smia.key(), talk.id); if (talk.id) pull(); else { talk.chat = null; paintChat(); } });
+    pick.value = talk.id; pick.addEventListener('change', () => { talk.id = pick.value; remember('smia-3d-chat-' + last, talk.id); if (talk.id) pull(); else { talk.chat = null; paintChat(); } });
     out.push(pick, el('p', 'muted', talk.id ? 'Continues this chat with ' + (AIS[ch?.engine] || ch?.engine || 'its AI') + '. It proposes a script; you choose whether to use it.' : 'Starts a chat with the AI you chose for chats. It proposes a script; you choose whether to use it.'));
     const log = el('div', 'log3d');
     for (const m of (ch?.messages || []).slice(-12)) {
@@ -267,13 +283,13 @@
   }
 
   function bench() {
-    const k = window.smia.key(), wrap = el('section', 'wb3d'), head = el('div', 'btns');
+    const wrap = el('section', 'wb3d'), head = el('div', 'btns');
     const pick = el('select'); pick.setAttribute('aria-label', 'Sculta script'); for (const s of wb.scripts) pick.append(new Option(s, s)); pick.value = cur?.name || '';
     pick.addEventListener('change', () => openScript(pick.value));
     const fresh = button('New 3D model', () => { const n = prompt3d(); if (n) start(n); });
     const saved = el('span', 'tag'); saved.id = 'saved3d';
     head.append(pick, fresh, saved, el('span', 'grow'), el('span', 'muted', wb.sculta?.version ? 'Sculta ' + wb.sculta.version : ''));
-    const left = el('div', 'side3d'), tabs = seg('Workbench', tab, [['chat', 'AI chat'], ['custom', 'Customize'], ['code', 'Code']], (t) => { tab = t; remember('smia-3d-tab', t); paint(); });
+    const left = el('div', 'side3d'), tabs = seg('Workbench', tab, [['chat', 'AI chat'], ['custom', 'Customize'], ['code', 'Code']], (t) => { tab = t; remember('smia-3d-tab', t); paint(); if (t === 'custom' && cur && cur.built !== cur.text) build(); });
     tabs.className = 'seg tabs3d'; left.append(tabs);
     if (tab === 'chat') { const c = el('div'); c.id = 'chat3d'; left.append(c); }
     if (tab === 'custom') { const s = el('div', 'sizes3d'); s.id = 'sizes3d'; left.append(el('p', 'muted', 'Each slider changes one size on top of the script, and the model is built again.'), s); }
@@ -281,7 +297,7 @@
       const code = el('textarea', 'code3d'); code.id = 'code3d'; code.spellcheck = false; code.wrap = 'off'; code.value = cur?.text || ''; code.setAttribute('aria-label', 'The Sculta script');
       code.addEventListener('input', () => { cur.text = code.value; paintSaved(); });
       code.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); build(); } if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
-      const b = el('div', 'btns'); b.append(button('Build', () => build(), 'main'), button('Save', save), button('Undo my changes', () => { setText(cur.saved, 'now'); }));
+      const b = el('div', 'btns'); b.append(button('Build', () => build(), 'main'), button('Save', () => save()), button('Undo my changes', () => { setText(cur.saved, 'now'); }));
       left.append(code, el('p', 'muted', 'Ctrl+Enter builds, Ctrl+S saves. Sculta cannot read or write files from a script here.'), b);
     }
     const right = el('div', 'stage3d'), tools = el('div', 'btns tools3d');
@@ -294,16 +310,16 @@
     wrap.lastChild.append(left, right);
     return wrap;
   }
-  function prompt3d() { const base = (window.smia.key() || 'part').replace(/[^\w-]+/g, '-'); let i = 1, n = 'models/' + base + '.sculta'; while (wb.scripts.includes(n)) n = 'models/' + base + '-' + ++i + '.sculta'; return n; }
+  function prompt3d() { const base = (last || 'part').replace(/[^\w-]+/g, '-'); let i = 1, n = 'models/' + base + '.sculta'; while (wb.scripts.includes(n)) n = 'models/' + base + '-' + ++i + '.sculta'; return n; }
 
   // ---- Loading and the page
-  async function load(keep) {
-    const mine = ++asked, key = window.smia.key(); if (!key) { box.replaceChildren(el('h1', null, '3D'), el('p', 'muted', 'Start a project first: a 3D model belongs to a project.'), button('New project', () => window.smia.start?.())); return; }
-    if (key !== last) { data = null; wb = null; shown = null; cur = null; find = ''; talk = { list: [], id: '', chat: null, sending: false, note: '', poll: 0 }; say(''); } last = key; if (!keep) paint();
+  async function load(again) {
+    const mine = ++asked, key = window.smia.key(), now = window.smia.listOf(key); if (!key) { box.replaceChildren(el('h1', null, '3D'), el('p', 'muted', 'Start a project first: a 3D model belongs to a project.'), button('New project', () => window.smia.start?.())); return; }
+    if (key !== last || now !== list) { keep(); clearTimeout(talk.poll); clearTimeout(timer); reading++; data = null; wb = null; shown = null; cur = null; find = ''; talk = { list: [], id: '', chat: null, sending: false, note: '', poll: 0 }; say(''); } last = key; list = now; if (!again) paint();
     try { const [d, w] = await Promise.all([get(api('/3d')), get(api('/3d?sculta=1'))]); if (mine !== asked) return; data = d; wb = w; } catch (e) { if (mine === asked) say(e.message, true); }
     if (mine !== asked) return;
-    if (!keep && wb?.scripts?.length && !cur) { const want = recall('smia-3d-' + key); openScript(wb.scripts.includes(want) ? want : wb.scripts[0]); } else paint();
-    if (!keep) chats();
+    if (!again && wb?.scripts?.length && !cur) { const want = recall('smia-3d-' + key); openScript(wb.scripts.includes(want) ? want : wb.scripts[0]); } else paint();
+    if (!again) chats();
   }
   async function show(m) {
     shown = { name: m.name, tris: null }; say('Reading ' + m.name + '…'); paint();
@@ -318,7 +334,7 @@
   }
   async function open(m, engine) {
     say('Opening ' + m.name + ' in ' + NAMES[engine] + '…'); paint();
-    try { await post(api('/3d'), { name: m.name, with: engine }); say(m.name + ' opens in ' + NAMES[engine] + ', in its own window.'); } catch (e) { say(e.message, true); }
+    try { await tell({ name: m.name, with: engine }); say(m.name + ' opens in ' + NAMES[engine] + ', in its own window.'); } catch (e) { say(e.message, true); }
     paint();
   }
   function programs() {
@@ -355,7 +371,7 @@
     if (!data || !wb) { out.push(note ? status() : el('p', 'muted', 'Looking…')); box.replaceChildren(...out); return; }
     if (cur) out.push(bench());
     else if (wb.sculta) {
-      const card = el('section', 'start3d'), b = el('div', 'btns'); b.append(button('Start a 3D model', () => start(prompt3d()), 'main'));
+      const card = el('section', 'start3d'), b = el('div', 'btns'); b.append(button('Start a 3D model', () => start(prompt3d()), 'main'), ...wb.scripts.slice(0, 20).map((s) => button('Open ' + s, () => openScript(s))));
       card.append(el('h2', null, wb.scripts.length ? 'Sculta scripts' : 'No 3D model in this project yet'), el('p', 'muted', 'Start with a small bracket in ' + prompt3d() + ', then change it with your AI or the sliders. It is a plain text file in the project, so your agents and Git see it too.'), b);
       out.push(card);
     } else out.push(el('p', 'muted', 'To make models here, get Sculta under Settings › Engines. It builds models from short scripts on this computer.'));

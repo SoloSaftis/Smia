@@ -36,9 +36,9 @@ export function ask([program, ...args], call, limit = 15000) {
     p.on('error', () => end({ error: 'It could not be started' })); p.stdin.on('error', () => {}); p.stderr.on('data', (d) => { err = (err + d).slice(-2000); }); p.on('close', () => end({ error: err.trim().split('\n').filter((l) => l && !/--help/.test(l))[0]?.slice(0, 200) || 'It ended at once' }));
     p.stdout.setEncoding('utf8').on('data', (d) => {
       buffer += d; const lines = buffer.split('\n'); buffer = lines.pop();
-      for (const l of lines) { let m; try { m = JSON.parse(l); } catch { continue; }
+      for (const l of lines) { let m; try { m = JSON.parse(l); } catch { continue; } if (!m || typeof m !== 'object') continue;
         if (m.id === 1) { if (m.error) return end({ error: String(m.error.message).slice(0, 200) }); say({ method: 'notifications/initialized' }); say({ id: 2, method: 'tools/list' }); }
-        else if (m.id === 2) { tools = m.result?.tools?.length ?? 0; about = (m.result?.tools ?? []).filter((t) => t?.name).slice(0, 40).map((t) => ({ name: String(t.name).slice(0, 60), about: String(t.description ?? '').replace(/\s+/g, ' ').slice(0, 140) })); if (call) say({ id: 3, method: 'tools/call', params: { name: call, arguments: {} } }); else end({ tools, about }); }
+        else if (m.id === 2) { if (m.result?.tools !== undefined && !Array.isArray(m.result.tools)) return end({ error: 'It answered in a form Smia does not know' }); tools = m.result?.tools?.length ?? 0; about = (m.result?.tools ?? []).filter((t) => t?.name).slice(0, 40).map((t) => ({ name: String(t.name).slice(0, 60), about: String(t.description ?? '').replace(/\s+/g, ' ').slice(0, 140) })); if (call) say({ id: 3, method: 'tools/call', params: { name: call, arguments: {} } }); else end({ tools, about }); }
         else if (m.id === 3) end({ tools, about, off: m.result?.isError ? String(m.result.content?.[0]?.text ?? '').slice(0, 300) : undefined }); }
     });
     say({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smia', version: '1' } } });

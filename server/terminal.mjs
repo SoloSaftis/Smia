@@ -1,4 +1,4 @@
-// The terminal in Smia's bottom panel (a page reads it all the time; one nobody read for IDLE is closed): the owner's own shell, started in the project's folder.
+// The terminal in Smia's bottom panel (the page reads it while it is shown, and gives a sign of life now and then while it is hidden, so what runs there goes on; one nobody asked for in IDLE is closed): the owner's own shell, started in the project's folder.
 // Only Smia's own page reaches it (the route checks the origin and the x-todo header, like every other change), and
 // no assistant job is ever given one. Linux's `script` (util-linux) gives the shell a real terminal without any add-on.
 import { spawn } from 'node:child_process';
@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { folderOf } from './workbench.mjs';
 
-const KEEP = 400e3, PER_PROJECT = 4, ALL = 12, IDLE = 90e3, WAIT = 20e3;
+const KEEP = 400e3, PER_PROJECT = 4, ALL = 12, IDLE = 240e3, WAIT = 20e3;
 const sessions = new Map();
 
 /// The shell to start: the owner's own when it is a plain path, otherwise bash or sh.
@@ -27,7 +27,7 @@ process.on('exit', () => { for (const s of sessions.values()) stop(s); });
 export function open(key, { cols, rows } = {}, { start = spawn, env = process.env } = {}) {
   const cwd = folderOf(key);
   if ([...sessions.values()].filter((s) => s.key === key).length >= PER_PROJECT) throw new Error(`At most ${PER_PROJECT} terminals for one project; close one first`);
-  if (sessions.size >= ALL) throw new Error(`At most ${ALL} terminals at once; close one first`);
+  if (sessions.size >= ALL) throw new Error(`At most ${ALL} terminals at once; close one first. They are open in: ${[...new Set([...sessions.values()].map((s) => s.key))].join(', ')}`);
   const c = clamp(cols, 20, 400, 120), r = clamp(rows, 5, 200, 30), shell = shellOf(env);
   // stty gives the shell the panel's size; then the shell takes the place of sh. The shell's path was checked above.
   const child = start('script', ['-q', '-f', '-e', '-c', `stty cols ${c} rows ${r} 2>/dev/null; exec ${shell} -i`, '/dev/null'],
@@ -56,6 +56,9 @@ export function input(id, data) {
   if (!s.alive) throw new Error('The shell has ended; open a new terminal'); s.child.stdin.write(text); return { ok: true };
 }
 
+/// The page is still there, with this terminal out of sight: it stays, and nothing is sent.
+export function keep(id) { const s = of(id); s.seen = Date.now(); return view(s); }
+
 export function close(id) { const s = of(id); stop(s); sessions.delete(s.id); return { closed: s.id }; }
 export function list(key) { return { terminals: [...sessions.values()].filter((s) => s.key === key).map(view) }; }
 
@@ -67,6 +70,7 @@ export function terminal(key, body = {}) {
   const s = of(body.id); if (s.key !== key) throw new Error('That terminal belongs to another project');
   if (action === 'read') return read(s.id, body.since);
   if (action === 'input') return input(s.id, body.data);
+  if (action === 'keep') return keep(s.id);
   if (action === 'close') return close(s.id);
-  throw new Error('open, list, read, input or close');
+  throw new Error('open, list, read, input, keep or close');
 }

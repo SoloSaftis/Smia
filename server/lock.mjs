@@ -15,26 +15,53 @@ export function retry(fn, ms = 4000) {
   }
 }
 
-// A lock file holds "<pid>:<token>" of the process that took it.
+// A lock file holds "<pid>:<token>" of the process that took it. On Linux the token begins with "s<start>-", when that
+// process started, so another program that later got the same number is never taken for the holder.
 const STALE_LOCK_MS = 4000; // a lock this old whose process is gone was left by a crash
-const HUNG_LOCK_MS = 60000; // a lock this old is broken even if its process still runs (hung)
+const HUNG_LOCK_MS = 60000; // where it cannot be known who the live process is, a lock this old is broken all the same
 const LOCK_WAIT_MS = 15000;
 
 function alive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
 }
+/// When a process started, in the system's own count; '' where that cannot be read.
+function born(pid) {
+  if (process.platform !== 'linux') return '';
+  try { const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return s.slice(s.lastIndexOf(')') + 2).split(' ')[19] ?? ''; } catch { return ''; }
+}
+const BORN = born(process.pid), tokenOf = () => `${process.pid}:${BORN ? `s${BORN}-` : ''}${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
 const holderOf = (lock) => { try { return fs.readFileSync(lock, 'utf8'); } catch { return null; } };
 
-/// A lock left behind: its process is gone (and it is not brand new), or it is very old.
+/// A lock left behind: its process is gone (and it is not brand new). A process that still runs keeps its lock however
+/// long it takes (it may be paused in the middle of a save); only where that process cannot be known does age decide.
 /// Returns the holder text of exactly the lock judged, or null when the lock is in use.
 function abandoned(lock) {
   const holder = holderOf(lock);
   if (holder === null) return null;
   const age = Date.now() - fs.statSync(lock).mtimeMs;
-  if (age > HUNG_LOCK_MS) return holder;
   if (age <= STALE_LOCK_MS) return null;
-  return alive(Number(holder.split(':')[0])) ? null : holder;
+  const lives = living(holder);
+  return lives === false || (lives === null && age > HUNG_LOCK_MS) ? holder : null;
+}
+/// Whether the process that wrote this still runs; null when a process has its number but it cannot be told whether it is the same.
+function living(holder) {
+  const [id, token = ''] = holder.split(':'), pid = Number(id);
+  if (!alive(pid)) return false;
+  const then = /^s(\d+)-/.exec(token)?.[1], start = then && born(pid);
+  return start ? start === then : null;
+}
+
+/// A place only one Smia on this computer uses at a time, for as long as its work takes (hours for a download): gives
+/// what frees it, or null while another one that still runs has it. What a crash left behind is taken over.
+const HELD = new Set();
+export function hold(file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  return withLock(file, () => {
+    const holder = holderOf(file); if (holder && (HELD.has(holder) || (living(holder) !== false && Number(holder.split(':')[0]) !== process.pid))) return null;
+    const token = tokenOf(); fs.writeFileSync(file, token, { mode: 0o600 }); HELD.add(token);
+    return () => { HELD.delete(token); if (holderOf(file) === token) fs.rmSync(file, { force: true }); };
+  });
 }
 
 /// Break a lock left behind. Breakers take turns through "<list>.lock.break", and the one whose
@@ -42,7 +69,7 @@ function abandoned(lock) {
 /// can take a new one, so what it removes is exactly the lock it judged.
 function breakStale(lock, judged) {
   const turn = `${lock}.break`;
-  const mine = `${process.pid}:${Math.random().toString(36).slice(2)}`;
+  const mine = tokenOf();
   try {
     const fd = fs.openSync(turn, 'wx');
     try { fs.writeSync(fd, mine); } finally { fs.closeSync(fd); }
@@ -65,14 +92,13 @@ function breakStale(lock, judged) {
 }
 
 /// Run `fn(stillMine)` with the list file locked against every other writer on this PC.
-/// `stillMine()` throws when the lock was taken away (only possible after a minute's hang), so
-/// a writer never saves a stale copy over newer writes. Waiting blocks the calling process,
-/// the page server included, for at most eight seconds.
-export function withLock(file, fn) {
+/// `stillMine()` throws when the lock was taken away, so a writer never saves a stale copy over newer
+/// writes. Waiting blocks the calling process, the page server included, for at most `wait`.
+export function withLock(file, fn, { wait = LOCK_WAIT_MS } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const lock = `${file}.lock`;
-  const token = `${process.pid}:${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  const token = tokenOf();
+  const deadline = Date.now() + wait;
   for (;;) {
     try {
       const fd = fs.openSync(lock, 'wx');

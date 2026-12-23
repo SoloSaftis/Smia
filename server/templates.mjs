@@ -110,14 +110,15 @@ function stored() {
   return { rows, bad, broken: false };
 }
 const read = () => stored().rows;
+const stampOf = t => createHash('sha256').update(JSON.stringify(t)).digest('hex');
 export function jobTemplates() {
   return templates.concat(read().map(t => ({ ...t, yours: true,
-    stamp: createHash('sha256').update(JSON.stringify(t)).digest('hex'), suggested: suggestions[t.size], accessLabel: reach[t.reach], tasks: [] })));
+    stamp: stampOf(t), suggested: suggestions[t.size], accessLabel: reach[t.reach], tasks: [] })));
 }
 export const workslate = () => ({ templates: jobTemplates(), suggestions, reach });
 export function changeWorkslate(body) {
-  keys(body, ['action', 'id', 'template']);
-  const { action, id, template } = body;
+  keys(body, ['action', 'id', 'template', 'was']);
+  const { action, id, template, was } = body;
   if (!['save', 'import', 'remove'].includes(action) || (action === 'import' && id !== undefined) ||
       (action === 'remove' && (id === undefined || template !== undefined))) throw new Error('Choose a template to save, import or remove.');
   const fields = action === 'remove' ? null : checked(template);
@@ -128,6 +129,9 @@ export function changeWorkslate(body) {
   return withLock(file(), stillMine => {
     const { rows, bad, broken } = stored(), index = rows.findIndex(t => t.id === id);
     if (id !== undefined && index < 0) throw new Error('Choose one of your own templates. Built-in templates cannot be changed.');
+    // `was` is the stamp of the template the page opened: a newer one is never written over or removed unseen.
+    if (id !== undefined && was !== undefined && stampOf(rows[index]) !== was)
+      throw new Error('This template was changed in another window, so nothing was done. Copy what you need from here, then open it again.');
     const key = id ?? 'user-' + randomUUID();
     if (fields) rows[index < 0 ? rows.length : index] = { id: key, ...fields };
     else rows.splice(index, 1);

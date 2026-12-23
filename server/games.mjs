@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { engines } from './engines.mjs';
-import { programEnv, startOf } from './settings.mjs';
+import { job } from './adapters/index.mjs';
+import { engine, engines, startIn } from './engines.mjs';
+import { programEnv } from './settings.mjs';
 import { folderOf, projectFile } from './workbench.mjs';
 import { preview } from './game-server.mjs';
 
@@ -139,24 +140,26 @@ export function createGame(key, name) {
   return { name: dir + '/index.html' };
 }
 
-export async function changeGame(key, { action, name }, { find = engines, start = spawn, port } = {}) {
+export async function changeGame(key, { action, name }, { find = engine, start = spawn, port, limit = 600000 } = {}) {
   if (action === 'create') return createGame(key, name);
   if (action === 'play') return preview(gameFolder(key, name), port);
   if (!['open', 'export'].includes(action)) throw new Error('Choose a game action.');
-  const found = (await find()).find(e => e.id === 'godot' && e.ready && e.program);
-  if (!found) throw new Error('Godot was not found. Look under Settings › Engines.');
+  const godot = job('godot', 'game'), found = await find('godot');
+  if (!found?.ready || !found.program) throw new Error('Godot was not found. Look under Settings › Engines.');
   const project = discover(key).godot.find(p => p.name === name);
   if (!project) throw new Error('Choose a project.godot file in this project.');
   const exporting = action === 'export', cwd = path.dirname(checkedFile(key, rootOf(key), name).real);
   if (exporting && !project.web) throw new Error('Add an export preset called Web in Godot first.');
   // Each export gets an empty directory. No overwrites, symlink targets or paths taken from the preset.
   const output = exporting && path.join(fs.mkdtempSync(path.join(cwd, 'web-')), 'index.html');
-  const args = exporting ? ['--headless', '--export-release', 'Web', output] : ['--editor', '--path', cwd];
-  const flat = /^flatpak run (\S+)$/.exec(found.program);
-  const [program, ...first] = flat ? ['flatpak', 'run', '--filesystem=' + cwd, flat[1]] : startOf(found.program);
-  await new Promise((resolve, reject) => {
+  const args = exporting ? godot.export(output) : godot.edit(cwd);
+  const [program, ...first] = startIn(found.program, cwd);
+  try { await new Promise((resolve, reject) => {
     const child = start(program, [...first, ...args], { cwd, env: programEnv(), shell: false, detached: !exporting, stdio: 'ignore' });
     child.once('error', () => reject(new Error('Godot could not start.')));
+    // An export that hangs is ended; Godot's own window is the owner's and stays.
+    const late = exporting && setTimeout(() => { child.kill('SIGKILL'); reject(new Error('Godot did not finish the export, so it was stopped.')); }, limit);
+    child.once('error', () => clearTimeout(late)).once('close', () => clearTimeout(late));
     if (exporting) child.once('close', code => code === 0 ? resolve() : reject(new Error('Godot could not export the game. Check the Web preset and export templates.')));
     else child.once('spawn', () => { child.unref(); resolve(); });
   });
@@ -164,4 +167,5 @@ export async function changeGame(key, { action, name }, { find = engines, start 
   const exported = path.relative(rootOf(key), output).split(path.sep).join('/');
   checkedFile(key, rootOf(key), exported);
   return { name: exported };
+  } catch (e) { if (output) fs.rmSync(path.dirname(output), { recursive: true, force: true }); throw e; } // only the folder made for this try
 }

@@ -2,7 +2,7 @@
 //! the browser always have the same dashboard. If no server runs yet, it starts one and stops it again.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{env, io::{Read, Write}, net::{SocketAddr, TcpStream}, path::{Path, PathBuf}, process::{Child, Command, Stdio}, time::{Duration, Instant}};
+use std::{env, io::{Read, Write}, net::{SocketAddr, TcpStream}, path::{Path, PathBuf}, process::{Child, Command, Stdio}, sync::{Arc, atomic::Ordering}, time::{Duration, Instant}};
 use tao::{dpi::LogicalSize, event::{Event, StartCause, WindowEvent}, event_loop::{ControlFlow, EventLoopBuilder}, window::{Icon, ResizeDirection, WindowBuilder}};
 use tray_icon::{TrayIconBuilder, menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem}};
 use wry::{NewWindowResponse, WebViewBuilder};
@@ -171,6 +171,44 @@ fn start(board: &Path, port: u16) -> Result<Child, String> {
     Err("The board server did not answer within 10 seconds.".into())
 }
 
+/// The board server this window looks after: the child it started, if it did, and whether that child is really the one listening.
+#[derive(Default)]
+struct Backend { child: std::sync::Mutex<Option<Child>>, id: std::sync::atomic::AtomicU32, owns: std::sync::atomic::AtomicBool, busy: std::sync::atomic::AtomicBool }
+
+impl Backend {
+    fn take_over(&self, child: Option<Child>, owns: bool) {
+        self.id.store(child.as_ref().map_or(0, Child::id), Ordering::SeqCst);
+        self.owns.store(owns, Ordering::SeqCst);
+        if let Ok(mut c) = self.child.lock() { *c = child; }
+    }
+    fn child_id(&self) -> Option<u32> { Some(self.id.load(Ordering::SeqCst)).filter(|&i| i != 0) }
+    fn owns(&self) -> bool { self.owns.load(Ordering::SeqCst) }
+
+    /// Smia is opened again: when its server has died, a new one is started and checked like the first. One that still
+    /// runs is left alone, also when it is only slow, and so is another one that answers. The page finds it by itself.
+    fn revive(&self, board: &Path, port: u16) {
+        if self.busy.swap(true, Ordering::SeqCst) { return; }
+        let alive = self.child.lock().is_ok_and(|mut c| c.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))));
+        let answers = || TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(400)).is_ok();
+        if !alive && !answers() && let Ok(mut child) = start(board, port) {
+            match verify_backend(port, Some(child.id()), board) {
+                Ok(owns) => self.take_over(Some(child), owns),
+                Err(_) => { let _ = child.kill(); let _ = child.wait(); }
+            }
+        }
+        self.busy.store(false, Ordering::SeqCst);
+    }
+
+    /// The server ends with our side of its input, after saving chats and closing tools; then make sure.
+    fn stop(&self) {
+        let Some(mut child) = self.child.lock().ok().and_then(|mut c| c.take()) else { return };
+        drop(child.stdin.take());
+        for _ in 0..60 { if matches!(child.try_wait(), Ok(Some(_))) { return; } std::thread::sleep(Duration::from_millis(100)); }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
 /// Only plain web links, and only through the system's own browser.
 fn open_outside(url: &str) {
     if !(url.starts_with("https://") || url.starts_with("http://")) { return; }
@@ -282,10 +320,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     // Only the one Smia that holds the lock looks for the server and starts it when none answers.
-    let (mut server, mut problem) = if ready(port) { (None, None) } else { match start(&board, port) { Ok(c) => (Some(c), None), Err(e) => (None, Some(e)) } };
+    let (server, mut problem) = if ready(port) { (None, None) } else { match start(&board, port) { Ok(c) => (Some(c), None), Err(e) => (None, Some(e)) } };
     // Verified before the window loads anything from that port; only a server this window started and that really listens is ours to stop.
     let mut owns_server = false;
     if problem.is_none() { match verify_backend(port, server.as_ref().map(Child::id), &board) { Ok(own) => owns_server = own, Err(e) => problem = Some(e) } }
+    let backend = Arc::new(Backend::default());
+    backend.take_over(server, owns_server);
     let was = window_was();
     let (maximized, size) = match was { None => (true, None), Some((max, size)) => (max, size) };
     // A size from a larger screen is made to fit this one, and the window is centred on it.
@@ -323,7 +363,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             settings.set_enable_media_stream(true);
             settings.set_enable_webaudio(true);
         }
-        let child = server.as_ref().map(Child::id);
+        let backend = backend.clone();
         let board = board.clone();
         let allowed = std::cell::Cell::new(false);
         web.connect_permission_request(move |view, request| {
@@ -339,7 +379,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 media.is_for_audio_device() && !media.is_for_video_device()
                     && unsafe { webkit2gtk::ffi::webkit_user_media_permission_is_for_display_device(media.as_ptr()) == 0 }
             });
-            let grant = ours && microphone && in_front && our_server(port, child, &board)
+            let grant = ours && microphone && in_front && our_server(port, backend.child_id(), &board)
                 && (allowed.get() || { let yes = allow_microphone(toplevel.as_ref()); allowed.set(yes); yes });
             if grant { request.allow(); } else { request.deny(); }
             true
@@ -361,8 +401,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 tray = TrayIconBuilder::new().with_id("smia").with_title("Smia").with_menu(Box::new(menu)).with_tooltip("Smia").with_icon(tray_icon::Icon::from_rgba(ICON_64.to_vec(), 64, 64).expect("icon")).build().ok();
             }
             Event::UserEvent(m) => match m.as_str() {
-                "tray:open" => { window.set_visible(true); window.set_minimized(false); window.set_focus(); }
-                "tray:exit" => { window.set_visible(true); window.set_focus(); if sure_to_exit(&window, owns_server) { remember_window(&window, normal); tray.take(); *flow = ControlFlow::Exit; } }
+                "tray:open" => {
+                    window.set_visible(true); window.set_minimized(false); window.set_focus();
+                    // Looked at beside the window, so it never waits for the server.
+                    if problem.is_none() { let (backend, board) = (backend.clone(), board.clone()); std::thread::spawn(move || backend.revive(&board, port)); }
+                }
+                "tray:exit" => { window.set_visible(true); window.set_focus(); if sure_to_exit(&window, backend.owns()) { remember_window(&window, normal); tray.take(); *flow = ControlFlow::Exit; } }
                 "drag" => { let _ = window.drag_window(); }
                 "minimize" => window.set_minimized(true),
                 "maximize" => window.set_maximized(!window.is_maximized()),
@@ -372,7 +416,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // Elsewhere the system draws those lists itself.
                 #[cfg(not(target_os = "linux"))]
                 "theme-dark" | "theme-light" => {}
-                "close" => if tray.is_some() { remember_window(&window, normal); window.set_visible(false); } else if problem.is_some() || sure_to_exit(&window, owns_server) { remember_window(&window, normal); *flow = ControlFlow::Exit; },
+                "close" => if tray.is_some() { remember_window(&window, normal); window.set_visible(false); } else if problem.is_some() || sure_to_exit(&window, backend.owns()) { remember_window(&window, normal); *flow = ControlFlow::Exit; },
                 "resize-n" => { let _ = window.drag_resize_window(ResizeDirection::North); }
                 "resize-s" => { let _ = window.drag_resize_window(ResizeDirection::South); }
                 "resize-e" => { let _ = window.drag_resize_window(ResizeDirection::East); }
@@ -380,18 +424,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "resize-se" => { let _ = window.drag_resize_window(ResizeDirection::SouthEast); }
                 _ => {}
             },
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => if tray.is_some() { remember_window(&window, normal); window.set_visible(false); } else if problem.is_some() || sure_to_exit(&window, owns_server) { remember_window(&window, normal); *flow = ControlFlow::Exit; },
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => if tray.is_some() { remember_window(&window, normal); window.set_visible(false); } else if problem.is_some() || sure_to_exit(&window, backend.owns()) { remember_window(&window, normal); *flow = ControlFlow::Exit; },
             // The size the owner gives it, remembered apart from maximized, so un-maximizing after a restart goes back to it.
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } => if !window.is_maximized() && !window.is_minimized() && window.is_visible() {
                 normal = Some(window.inner_size().to_logical::<f64>(window.scale_factor()));
             },
-            Event::LoopDestroyed => if let Some(mut child) = server.take() {
-                // The server ends with our side of its input, after saving chats and closing tools; then make sure.
-                drop(child.stdin.take());
-                for _ in 0..60 { if matches!(child.try_wait(), Ok(Some(_))) { return; } std::thread::sleep(Duration::from_millis(100)); }
-                let _ = child.kill();
-                let _ = child.wait();
-            },
+            Event::LoopDestroyed => backend.stop(),
             _ => {}
         }
     });
@@ -400,6 +438,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program being started holds copies of this process's sockets for a moment, so a socket closed by one test could
+    /// still answer in another. Tests that start Node, and the one about sockets, take turns.
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn turn() -> std::sync::MutexGuard<'static, ()> { TURN.lock().unwrap_or_else(|e| e.into_inner()) }
 
     #[test]
     fn listening_finds_only_listeners_on_the_port() {
@@ -463,6 +506,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_server_is_ours_to_stop_only_when_our_child_listens() {
+        let _turn = turn();
         // A real Node running a board's server/server.mjs (here a stand-in that only listens).
         let board = env::temp_dir().join(format!("smia-desk-own-{}", std::process::id()));
         std::fs::create_dir_all(board.join("server")).unwrap();
@@ -480,6 +524,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&board);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_crashed_server_comes_back_once_when_smia_is_opened_again() {
+        let _turn = turn();
+        let board = env::temp_dir().join(format!("smia-desk-back-{}", std::process::id()));
+        std::fs::create_dir_all(board.join("server")).unwrap();
+        std::fs::write(board.join("package.json"), "{}").unwrap();
+        // A stand-in that answers like the board and ends with its parent, as the real one does.
+        std::fs::write(board.join("server/server.mjs"), "import http from 'node:http'; http.createServer((q, r) => r.end('<title>Smia</title>')).listen(process.env.TODO_PORT, '127.0.0.1'); process.stdin.on('end', () => process.exit()).resume();").unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let Ok(first) = start(&board, port) else { return }; // no Node here
+        let backend = Backend::default();
+        backend.take_over(Some(first), true);
+        let was = backend.child_id().unwrap();
+        backend.revive(&board, port);
+        assert_eq!(backend.child_id(), Some(was), "a server that runs is left alone");
+        { let mut c = backend.child.lock().unwrap(); let c = c.as_mut().unwrap(); c.kill().unwrap(); c.wait().unwrap(); }
+        assert!(!ready(port));
+        std::thread::scope(|s| { for _ in 0..3 { s.spawn(|| backend.revive(&board, port)); } });
+        let now = backend.child_id().unwrap();
+        assert_ne!(now, was);
+        assert!(ready(port) && backend.owns(), "one verified server is back");
+        backend.stop();
+        assert!(!ready(port), "and it ends with Smia");
+        let _ = std::fs::remove_dir_all(&board);
+    }
+
     #[test]
     fn exit_says_what_really_stops() {
         assert!(exit_text(true).contains("stop"));
@@ -490,6 +561,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn second_start_gives_way_and_leaves_the_first_socket() {
+        let _turn = turn();
         let dir = env::temp_dir().join(format!("smia-desk-lock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // A socket file left by a Smia that crashed does not stop the next one.

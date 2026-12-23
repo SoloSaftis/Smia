@@ -2,6 +2,7 @@
 // itself an ordinary one, never a link, a pipe or a device, and for private files never one with a second name (a
 // hard link) somewhere else. Where the system has no O_NOFOLLOW (Windows), the check before opening and the
 // identity check after it are the protection.
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -55,6 +56,20 @@ export function readPlain(base, file, { single = false, max = 50e6 } = {}) {
 export function appendPlain(base, file, text, { single = true } = {}) {
   const fd = openPlain(base, file, fs.constants.O_WRONLY | fs.constants.O_APPEND, { single, create: true });
   try { fs.writeSync(fd, text); } finally { fs.closeSync(fd); }
+}
+/// A whole file, or the one before it: written beside it, flushed, then put in its place in one step, so a full disk or
+/// a crash in the middle never leaves half of it. `fresh`: only where there is none yet (EEXIST otherwise).
+export function putWhole(file, bytes, { mode = 0o644, fresh = false } = {}) {
+  const old = fs.lstatSync(file, { throwIfNoEntry: false }); if (old && !old.isFile()) throw refuse('It is not a plain file, so it is left alone');
+  if (old && fresh) throw Object.assign(new Error('It is already there'), { code: 'EEXIST' });
+  const next = path.join(path.dirname(file), `.smia-${randomBytes(6).toString('hex')}`);
+  try {
+    const fd = fs.openSync(next, 'wx', mode); try { fs.writeFileSync(fd, bytes); if (old) fs.fchmodSync(fd, old.mode & 0o777); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    if (!fresh) { fs.renameSync(next, file); return; }
+    // A link is only made where nothing stands; a disk without links gets a plain exclusive copy.
+    try { fs.linkSync(next, file); } catch (e) { if (e.code === 'EEXIST') throw e; fs.copyFileSync(next, file, fs.constants.COPYFILE_EXCL); }
+    fs.unlinkSync(next);
+  } catch (e) { fs.rmSync(next, { force: true }); throw e; }
 }
 /// lstat of an ordinary file below `base`, or null (missing, a link, a pipe or a folder on the way is a link).
 export function plainStat(base, file) { try { if (!realDirs(base, path.dirname(file))) return null; const s = fs.lstatSync(file, { throwIfNoEntry: false }); return s?.isFile() ? s : null; } catch { return null; } }

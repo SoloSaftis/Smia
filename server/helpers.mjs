@@ -158,9 +158,11 @@ const mixesPrivate = (h) => Boolean(h?.internet && (h.mail || h.needsMail || h.f
 const MIXED = 'This job has both your private things and the internet, and that is no longer allowed. Open it and turn one off: the internet, or the mail, folder and files.';
 const KEPT = 'This job uses the internet, and its work folder holds files or notes that may be private. Open it and let it forget them, or turn the internet off.';
 const enabled = (h) => h?.on && !asking(h) && !h.foodSetup && !h.needsFood && !h.needsMail;
+/// A time changed by hand in the file can be one that never comes: said, never searched for.
+const sound = (h) => { try { checkSchedule({ when: h.when, at: h.when === 'hour' ? '00:00' : h.at, weekday: h.weekday ?? 1 }); } catch { throw new Error('Its time to start cannot be read. Open it and choose the time again'); } };
 /// The latest moment at or before `t` when this job should have started; null for "by hand".
 export function lastSlot(h, t = new Date()) {
-  if (h.when === 'hand' || !h.on) return null; const d = new Date(t); d.setSeconds(0, 0);
+  if (h.when === 'hand' || !h.on) return null; sound(h); const d = new Date(t); d.setSeconds(0, 0);
   if (h.when === 'hour') { d.setMinutes(0); return d; }
   // The time is set again after every day step: on the spring change 02:30 becomes 03:30, and that must not carry to other days.
   const [hour, minute] = h.at.split(':').map(Number), day = (n) => { d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); d.setHours(hour, minute, 0, 0); };
@@ -171,10 +173,12 @@ export function lastSlot(h, t = new Date()) {
 const fits = (h, d) => (h.when === 'workday' ? ![0, 6].includes(d.getDay()) : h.when === 'week' ? d.getDay() === (h.weekday ?? 1) : h.when === 'month' ? d.getDate() === 1 : true);
 /// When it starts by itself the next time; null for "by hand" or off.
 export function nextSlot(h, t = new Date()) {
-  if (h.when === 'hand' || !h.on) return null; const d = new Date(t); if (h.when === 'hour') { d.setHours(d.getHours() + 1, 0, 0, 0); return d; }
+  if (h.when === 'hand' || !h.on) return null; sound(h); const d = new Date(t); if (h.when === 'hour') { d.setHours(d.getHours() + 1, 0, 0, 0); return d; }
   const [hour, minute] = h.at.split(':').map(Number), day = (n) => { d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); d.setHours(hour, minute, 0, 0); };
   day(0); if (d <= t) day(1); while (!fits(h, d)) day(1); return d;
 }
+/// The day after this one in the owner's own calendar, as YYYY-MM-DD.
+export const tomorrowOf = (now) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); };
 /// How the container is made: nothing of this computer inside but the job's own folder and the one lent to it.
 export function boxArgs(h, { program, name, work, copy }) {
   const own = program === 'docker' && process.getuid ? ['--user', `${process.getuid()}:${process.getgid()}`] : [];
@@ -271,6 +275,13 @@ export const toolsOf = (h) => h.foodSetup ? [setupTool(h.foodSetup)] : isTalk(h.
 /// What an assistant is told about the page it may make.
 const PAGE = `You can have a page of your own beside the conversation: write it as one file, /work/page.html, in HTML with <style> and drawings in <svg>. Make it when the owner asks for one or your job says so; when it is there, keep it up to date in every run. It is shown, not run: scripts, frames and anything loaded from an address are left out, pictures only as data: addresses. <button data-say="Draft a reply to message 12">Draft a reply</button> sends its words to you as a message from the owner; a button in a <form data-say="Add this expense"> also sends the form's fields by their names. Links to https pages ask the owner first. Use the owner's colours: var(--bg), var(--card), var(--line), var(--fg), var(--muted), var(--on), var(--warn), var(--bad); do not set a page background. Make it clear, calm and usable when narrow. Never ask for passwords on it, and write what comes from mail, files or pages as text, with < and & escaped.`;
 
+// The places this process holds: its own number in a file left by an earlier crash means nothing.
+const HELD = new Set();
+/// Whether a job's place is in use now, by this Smia or another one that still runs.
+function taken(owner) {
+  if (!owner || !(owner.until > Date.now())) return false; if (owner.pid === process.pid) return HELD.has(owner.token);
+  try { process.kill(owner.pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
 export class Helpers {
   #busy = new Map(); #tokens = new Map(); #closing = false; #pulls = new Map();
   #starting = new Map(); #errors = new Map(); #ready = new Map(); #stopping = new Set(); #retry = new Map();
@@ -629,6 +640,8 @@ export class Helpers {
       const work = path.join(home(h.id), 'work');
       let repair;
       const scheduled = active.has(h.assistant) && enabled(h);
+      const due = (x) => { if (!scheduled) return null; try { return nextSlot(x)?.toISOString() ?? null; } catch (e) { repair ??= cut(e.message, 400); return null; } };
+      const next = isTalk(h.id) ? null : due(h), tasks = isTalk(h.id) ? [] : h.tasks.map((t) => ({ ...t, next: due(t) }));
       if (isApi(h.engine) && !(h.engine in models)) {
         for (const api of apis()) models[api.id] = api.model;
       }
@@ -636,8 +649,7 @@ export class Helpers {
         ...(isTalk(h.id) ? {} : {
           modelName: h.model || models[h.engine] || '',
           work, page: pageOf(work), used: (() => { try { return this.#used(h.id); } catch (e) { return h.repair ? 0 : (repair = cut(e.message, 400), 0); } })(), ...(repair ? { repair } : {}), hasPassword: Boolean(secretOf(pass, h)),
-          next: scheduled ? nextSlot(h)?.toISOString() ?? null : null,
-          tasks: h.tasks.map((t) => ({ ...t, next: scheduled ? nextSlot(t)?.toISOString() ?? null : null }))
+          next, tasks
         }),
         runs: live ? [live.run, ...runs.filter((r) => r.id !== live.run.id)] :
           runs.map((r) => r.end ? r : { ...r, end: r.at, error: r.error ?? 'It was cut off' })
@@ -982,20 +994,19 @@ export class Helpers {
   #scheduled(h, slot, task) {
     if (fs.existsSync(this.#slotFile(h.id, slot, task?.id))) return false;
     const active = path.join(home(h.id), 'timer.json');
-    return withLock(active, () => {
-      const owner = json(active, null);
-      if (owner && owner.until > Date.now()) {
-        try { process.kill(owner.pid, 0); return true; } catch (e) { if (e.code !== 'ESRCH') return true; }
-      }
-      if (!this.#claim(h.id, slot, task?.id)) return false;
-      const token = uid();
-      writeJson(active, { token, pid: process.pid, until: Date.now() + ((h.minutes ?? 10) + 15) * 60000 });
-      this.#start(h, 'time', task?.job, undefined, task?.id).then(() => this.#busy.get(h.id)?.done)
-        .finally(() => withLock(active, () => {
-          if (json(active, null)?.token === token) fs.rmSync(active, { force: true });
-        })).catch(() => {});
-      return true;
-    });
+    const free = withLock(active, () => taken(json(active, null)) || (this.#claim(h.id, slot, task?.id) && this.#hold(h, active)));
+    // Outside the lock: a start that fails frees the place again, which needs that same lock.
+    if (typeof free === 'function') this.#start(h, 'time', task?.job, undefined, task?.id, free).catch(() => {});
+    return Boolean(free);
+  }
+  /// The job's one place to work, across every Smia on this computer; gives what frees it again.
+  #hold(h, active) {
+    const token = uid(); writeJson(active, { token, pid: process.pid, until: Date.now() + ((h.minutes ?? 10) + 15) * 60000 }); HELD.add(token);
+    return () => { HELD.delete(token); try { withLock(active, () => { if (json(active, null)?.token === token) fs.rmSync(active, { force: true }); }); } catch (e) { console.error('assistant place not freed:', e.code ?? e.message); } };
+  }
+  #reserve(h) {
+    const active = path.join(home(h.id), 'timer.json');
+    return withLock(active, () => { let owner = null; try { owner = json(active, null); } catch { /* damaged: nobody can be told from it */ } if (taken(owner)) throw new Error('It is already working, in another Smia on this computer'); return this.#hold(h, active); });
   }
   /// Called now and then: starts what is due. A moment missed while the computer was off is made up once.
   tick(t = new Date()) {
@@ -1068,7 +1079,9 @@ export class Helpers {
   }
   #inFood(live, input, ...a) {
     if (live.stopped || live.expired || live.over) throw new Error('Stopped');
-    return feed(live.program, ['exec', '-i', '-w', '/work/food', live.box, ...a], input, 60000);
+    // The container's clock may be on another time zone, and midnight may pass while it plans: one tomorrow for the whole run.
+    live.tomorrow ??= tomorrowOf(new Date());
+    return feed(live.program, ['exec', '-i', '-e', `SMIA_TOMORROW=${live.tomorrow}`, '-w', '/work/food', live.box, ...a], input, 60000);
   }
   async #plan(live, wishes) {
     const { h } = live;
@@ -1137,8 +1150,10 @@ export class Helpers {
     let meals = ''; try { const s = JSON.parse((await this.#inFood(live, '', 'cat', 'plan.json')).out); meals = s.days.map((d, i) => `Day ${i + 1}: ${d.map((m) => m.name).join('; ')}`).join('\n'); } catch { /* none yet */ }
     return { system: `You plan food for the owner. Answer in their language, in one to three short, friendly lines. When they want the food changed, call food_plan with what they asked for. If still working, call again until done. Then say what is new. You give no medical advice.\nToday is ${new Date().toDateString()}. The plan now, day 1 is the first:\n${meals || '(none yet)'}`, ask: said };
   }
-  async #start(h, why, note, message, task) {
+  async #start(h, why, note, message, task, free) {
+    try {
     if (this.#closing) throw new Error('The server is stopping'); if (this.#busy.has(h.id)) throw new Error('It is already working'); if (this.#busy.size >= MAX_BUSY) throw new Error(`${MAX_BUSY} jobs are working now; wait for one`);
+    free ??= this.#reserve(h);
     // Generated words can land in the job's persistent notes. From its first
     // actual run they need the same protection as a previously lent folder.
     // An internet job only has words the owner approved exactly, so they are no secret there.
@@ -1150,16 +1165,19 @@ export class Helpers {
     let stamp = Date.now();
     while (fs.existsSync(path.join(home(h.id), 'runs', stamp + '.json'))) stamp++;
     const run = { id: String(stamp), at: now(), why, ...(task ? { task } : {}), ...(message ? { message } : {}), knows: Boolean(h.knows || h.foodSetup), ...(note ? { note } : {}), engine: h.engine, text: '', steps: [] }, live = { h, run, token: crypto.randomBytes(24).toString('hex'), box: `smia-helper-${crypto.randomBytes(6).toString('hex')}`, stop: () => { live.stopped = true; live.kill?.(); } };
-    this.#busy.set(h.id, live); live.done = currentRun.run(live, () => this.#work(live, note)).catch((e) => { run.error ??= cut(e.message, 400); }).finally(async () => {
+    this.#busy.set(h.id, live); const release = free; free = null; live.done = currentRun.run(live, () => this.#work(live, note)).catch((e) => { run.error ??= cut(e.message, 400); }).finally(async () => {
       live.over = true; this.#tokens.delete(live.token); clearInterval(live.saver); clearTimeout(live.limit); if (live.made) await container(live.program, ['rm', '-f', live.box], { timeout: 20000 }).catch(() => {});
       run.text = run.text.trim(); run.end = now(); if (live.stopped) { run.stopped = true; delete run.error; } else if (!run.text && !run.error) run.error = 'It ended without a report';
       if (live.copy) { try { const c = compare(live.copy, live.was); if (c.changes.length) Object.assign(run, { changes: c.changes, folder: h.folder, ...(c.more ? { moreChanges: c.more } : {}) }); else fs.rmSync(path.dirname(live.copy), { recursive: true, force: true }); } catch (e) { run.error ??= cut(`Its changes could not be read: ${e.message}`, 300); } }
       if (why === 'time') try { this.#count(h.id, run); } catch (e) { console.error('assistant minutes not counted:', e.code ?? e.message); }
-      if (h.quiet && why !== 'talk' && !run.error && !run.changes && /^\W*nothing new\W*$/i.test(run.text)) { run.nothing = true; run.seen = true; } this.#save(live); if (why === 'try') fs.rmSync(path.join(home(h.id), 'try'), { recursive: true, force: true }); this.#busy.delete(h.id);
+      if (h.quiet && why !== 'talk' && !run.error && !run.changes && /^\W*nothing new\W*$/i.test(run.text)) { run.nothing = true; run.seen = true; }
+      if (why === 'try') try { fs.rmSync(path.join(home(h.id), 'try'), { recursive: true, force: true }); } catch (e) { run.error ??= cut(`Its trial folder could not be cleared away (${e.code ?? e.message})`, 300); }
+      this.#save(live); this.#busy.delete(h.id); release();
       // What the owner wrote meanwhile is next, unless this went wrong or was stopped: then it waits, with a button.
       setImmediate(() => { this.#hear(run.error || live.stopped ? h.id : null).catch(() => {}); });
       try { for (const old of this.#runs(h.id).slice(MAX_RUNS).filter(r => (!isTalk(h.id) || r.archived || !r.end) && !keepsChanges(r))) { fs.rmSync(path.join(home(h.id), 'runs', `${old.id}.json`), { force: true }); fs.rmSync(path.join(home(h.id), 'drafts', old.id), { recursive: true, force: true }); } } catch { /* next time */ }
-    });
+    }).catch((e) => { console.error('assistant run not tidied up:', e.code ?? e.message); this.#busy.delete(h.id); release(); });
+    } finally { free?.(); }
   }
   #save(live) { try { writeJson(path.join(home(live.h.id), 'runs', `${live.run.id}.json`), live.run); } catch (e) { console.error('assistant run not saved:', e.code ?? e.message); } }
   async #work(live, note) {

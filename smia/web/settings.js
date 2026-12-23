@@ -1,6 +1,6 @@
 // The settings window: every option in one place, by subject.
 (function () {
-  const { $, el, button, toggle, twice, rowOf, get, post, clock, remember, recall, theme, scale } = window.smia;
+  const { $, el, button, toggle, named, twice, rowOf, get, post, clock, remember, recall, theme, scale } = window.smia;
   const ICON = { apps: 'M3 5h18v14H3zM7 9l3 3-3 3m6 0h4', voice: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6', general: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19 12a7 7 0 0 0-.1-1.200l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.200L14 3h-4l-.5 2.600a7 7 0 0 0-2 1.200l-2.4-1-2 3.5 2 1.500a7 7 0 0 0 0 2.400l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.200L10 21h4l.5-2.600a7 7 0 0 0 2-1.200l2.4 1 2-3.5-2-1.500c.1-.4.1-.8.1-1.2',
     connect: 'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1', podman: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8', engines: 'M7 7h10v10H7zM10 3v4m4-4v4m-4 10v4m4-4v4M3 10h4m-4 4h4m10-4h4m-4 4h4', chat: 'M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5', ai: 'M12 3v3M6 8h12v11H6zM9.5 13v1m5-1v1M3 12v3m18-3v3', agents: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M2 20c0-4 2.5-6 6-6s6 2 6 6M16 5.500a3 3 0 0 1 0 5M18 14.500c2.5.5 4 2.5 4 5.5', context: 'M12 7v14M3 18V4h5a4 4 0 0 1 4 3 4 4 0 0 1 4-3h5v14h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z', memory: 'M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V6a3 3 0 0 0-3-2M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1', tools: 'M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3', safety: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', about: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 11v5M12 8v0' };
   const SECTIONS = [['general', 'General'], ['connect', 'Connections'], ['engines', 'Engines'], ['podman', 'Podman'], ['chat', 'Chat'], ['voice', 'Voice'], ['ai', 'Coordinator AI'], ['context', 'Context'], ['memory', 'AI memory'], ['agents', 'Agents'], ['tools', 'Plugins and MCP'], ['apps', 'AI apps (MCP)'], ['safety', 'Safety'], ['about', 'About']];
@@ -14,7 +14,7 @@
   dialog.addEventListener('close', () => { if (now === 'voice') window.smiaVoice.cancel(); giveBack(); window.smia.lent = ''; if (LENT.includes(window.smia.view())) window.smia.refresh(window.smia.view()); });
   function open(id) { if (!dialog.open) dialog.showModal(); show(id || now); }
 
-  const option = (title, line, ...controls) => { const d = el('div', 'option'), l = el('div'); l.append(el('b', null, title)); if (line) l.append(el('p', 'muted', line)); const c = el('div', 'control'); c.append(...controls); d.append(l, c); return d; };
+  const option = (title, line, ...controls) => { const d = el('div', 'option'), l = el('div'); l.append(el('b', null, title)); if (line) l.append(el('p', 'muted', line)); const c = el('div', 'control'); c.append(...named(title, ...controls)); d.append(l, c); return d; };
   const choose = (label, value, options, fn) => { const s = el('select'); s.setAttribute('aria-label', label); for (const [v, n] of options) s.append(new Option(n, v)); s.value = value; s.addEventListener('change', () => fn(s.value)); return s; };
   const seg = (label, value, options, fn) => { const g = el('div', 'seg'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', label); for (const [v, n] of options) { const b = button(n, () => fn(v)); b.setAttribute('aria-pressed', String(v === value)); g.append(b); } return g; };
   const number = (label, value, min, max, fn) => { const i = el('input'); i.type = 'number'; i.min = min; i.max = max; i.defaultValue = i.value = value; i.setAttribute('aria-label', label); i.addEventListener('change', () => { const v = Number(i.value); if (Number.isInteger(v) && v >= min && v <= max) fn(v); else { note = 'A whole number from ' + min + ' to ' + max; paint(); } }); return i; };
@@ -186,7 +186,7 @@
         option('Codex model', '', typed('Codex model', s.codexModel, 'As Codex is set', (v) => save({ codexModel: v })))];
     },
     agents() {
-      const s = info.settings, meta = window.smia.meta(), set = async (c) => { await window.smia.change(c); note = window.smia.problem(); paint(); };
+      const s = info.settings, meta = window.smia.meta(), at = { key: window.smia.key(), list: window.smia.listOf(window.smia.key()) }, set = async (c) => { await window.smia.change(c, at); note = window.smia.problem(); paint(); };
       return [el('h2', null, 'This project: ' + window.smia.project()),
         option('Work non-stop', 'Background workers do every task until all are done. The screen may lock.', sw('non-stop', meta.nonStop === true, (on) => set({ nonStop: on, nonStopAt: new Date().toISOString(), ...(on ? { dispatchPaused: false } : {}) }))),
         option('Pause', 'Agents finish the task they are on and start no new one.', sw('pause', meta.dispatchPaused === true, (on) => set({ dispatchPaused: on }))),
@@ -228,5 +228,7 @@
   }
   // An installation moves on: only its own line is drawn again; when one is over, look what is here now.
   window.smia.installs.watch(async (over) => { if (now !== 'engines' || !dialog.open) { if (over) engines = null; return; } if (over) { engines = await post('/api/engines', {}).catch(() => engines); } paint(); });
-  window.smia.settings = { open };
+  /// Another project is open now, or its state has come: what this window shows about the project is drawn again.
+  const moved = () => { if (!dialog.open) return; if (window.smia.lent) window.smia.refresh(window.smia.lent); else if (now === 'agents') paint(); };
+  window.smia.settings = { open, moved };
 })();

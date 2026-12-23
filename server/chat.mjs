@@ -11,7 +11,7 @@ import { modelFolder } from './aiservice.mjs';
 import { contextParts, coordinatorRulesText, forCoordinator, projectAdvice, settingsOf } from './context.mjs';
 import { gave } from './handed.mjs';
 import { listLines, rowsOf } from './lists.mjs';
-import { findList, now } from './store.mjs';
+import { findList, now, withLock } from './store.mjs';
 import { wakeAi } from './pods.mjs';
 import { projectSystems } from './systems.mjs';
 import { projectFolder } from './toolservice.mjs';
@@ -115,9 +115,20 @@ const MARK = /<!-- smia:archived upto=(\d+) last=(\S*) -->\n/g, markOf = (upto, 
 const archiveError = (e) => (e.code === 'ESMIALINK' ? new Error(`The archive of this chat is not a plain file of its own (${e.message}), so it is left alone`) : e);
 const LOST = /no conversation found|session (id )?.*not found|thread.*not found|no (rollout|session|thread)/i;
 
+const UNSAVED = 'The chat could not be saved. Is the disk full? Smia tries again by itself';
+
+const MOVED_ON = 'This chat has gone on since then, so nothing was tried again. Look at its newest answer first';
+/// The question whose answer failed, for Try again. Only the newest answer, only a failed one, and the one the page showed
+/// (`at`): another window may have gone on in this chat meanwhile, and a good answer is never thrown away.
+function failedTurn(chat, at) {
+  const [asked, answer] = chat.messages.slice(-2);
+  if (!answer?.error || asked.by !== 'you' || (at !== undefined && answer.at !== at)) throw new Error(MOVED_ON);
+  return asked;
+}
+
 export class Chats {
   #busy = new Map(); #compacting = new Set(); #index = new Map(); #ai; #rev = 0; #closing = false;
-  constructor(ai, { command = commandFor, grace = 2000, summarise, beat = 20000 } = {}) { this.#ai = ai; this.command = command; this.grace = grace; this.beat = beat; this.summarise = summarise ?? ((text) => this.#localSummary(text)); }
+  constructor(ai, { command = commandFor, grace = 2000, summarise, beat = 20000, again = 5000 } = {}) { this.#ai = ai; this.command = command; this.grace = grace; this.beat = beat; this.again = again; this.summarise = summarise ?? ((text) => this.#localSummary(text)); }
   /// The local coordinator model sums up, when it runs now. Nothing of it leaves this computer; null without it.
   async #localSummary(text) {
     if (!this.#ai?.working?.()) return null; let env; try { env = await this.#ai.environment(); } catch { return null; }
@@ -169,12 +180,12 @@ export class Chats {
 
   /// Two board servers can share these chats: only one of them answers in a chat.
   #lease(key, id) {
-    const file = `${this.#file(key, id)}.busy`, mine = String(process.pid); fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const file = `${this.#file(key, id)}.busy`, mine = `${process.pid}:${crypto.randomBytes(6).toString('hex')}`; fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     for (let n = 0; n < 2; n++) {
-      try { fs.writeFileSync(file, mine, { flag: 'wx' }); const owned = () => { try { return fs.readFileSync(file, 'utf8') === mine; } catch { return false; } }; return Object.assign(() => { try { if (owned()) fs.rmSync(file, { force: true }); } catch { /* gone */ } }, { owned }); } catch (e) { if (e.code !== 'EEXIST') throw new Error('The chat cannot be saved on this computer. Is the disk full?'); }
-      let pid = 0, age = 0; try { pid = Number(fs.readFileSync(file, 'utf8')); age = Date.now() - fs.statSync(file).mtimeMs; } catch { continue; }
+      try { fs.writeFileSync(file, mine, { flag: 'wx' }); const owned = () => { try { return fs.readFileSync(file, 'utf8') === mine; } catch { return false; } }; return Object.assign(() => { try { if (owned()) fs.rmSync(file, { force: true }); } catch { /* gone */ } }, { owned, beat: () => { try { if (owned()) fs.utimesSync(file, new Date(), new Date()); } catch { /* removed */ } } }); } catch (e) { if (e.code !== 'EEXIST') throw new Error('The chat cannot be saved on this computer. Is the disk full?'); }
+      let pid = 0, age = 0; try { pid = Number(fs.readFileSync(file, 'utf8').split(':')[0]); age = Date.now() - fs.statSync(file).mtimeMs; } catch { continue; }
       let alive = pid > 0 && pid !== process.pid; if (alive) try { process.kill(pid, 0); } catch (e) { alive = e.code === 'EPERM'; }
-      if (alive && age < 180000) throw new Error('Another Smia on this computer is answering in this chat'); fs.rmSync(file, { force: true });
+      if (alive && age < 180000) throw new Error('Another Smia on this computer is answering in this chat'); withLock(file, () => fs.rmSync(file, { force: true }), { wait: 2000 }); // never in the middle of its save
     }
     throw new Error('Another Smia on this computer is answering in this chat');
   }
@@ -194,7 +205,7 @@ export class Chats {
     if (action === 'compact') {
       if (this.#busy.has(id)) throw new Error('It is still answering'); const free = this.#lease(key, id); this.#compacting.add(id);
       // Its lease is kept fresh like an answer's, and it saves only while the chat is still its own.
-      const beat = setInterval(() => { try { if (free.owned()) fs.utimesSync(`${this.#file(key, id)}.busy`, new Date(), new Date()); } catch { /* removed */ } }, this.beat); beat.unref();
+      const beat = setInterval(free.beat, this.beat); beat.unref();
       try { const chat = structuredClone(this.#read(key, id)); if (!(await this.#compact(key, chat, Math.min(this.#window(key, chat.engine) / 2, 6000)))) throw new Error('There is nothing older to put aside yet');
         if (!free.owned()) throw new Error('Another Smia on this computer took this chat over meanwhile, so nothing was put aside');
         writeJson(this.#file(key, id), chat); return { id, upto: chat.compact.upto, summary: chat.compact.summary }; } finally { clearInterval(beat); this.#compacting.delete(id); free(); }
@@ -203,19 +214,21 @@ export class Chats {
     if (!['send', 'now', 'unqueue', 'again'].includes(action)) throw new Error('send, now, again, unqueue, drop, compact, fresh, stop or remove');
     if (this.#closing) throw new Error('The server is stopping');
     const busy = id === undefined ? null : this.#busy.get(id), held = busy?.key === key ? busy : null; let waiting = [];
-    if (action === 'unqueue') { const c = held?.chat ?? this.#read(key, id), i = (c.queue ?? []).findIndex((q) => q.at === at); if (i < 0) throw new Error('It was sent already'); if (!held) this.#others(key, id); const [out] = c.queue.splice(i, 1); if (drop === true) dropFiles(key, out.files); if (held) { held.rev = ++this.#rev; this.#save(held); } else writeJson(this.#file(key, id), c); return out; }
+    if (action === 'unqueue') { const c = held?.chat ?? this.#read(key, id), i = (c.queue ?? []).findIndex((q) => q.at === at); if (i < 0) throw new Error('It was sent already'); if (!held) this.#others(key, id); const [out] = c.queue.splice(i, 1); if (held) { if (!this.#save(held)) { c.queue.splice(i, 0, out); throw new Error(UNSAVED); } held.rev = ++this.#rev; } else writeJson(this.#file(key, id), c); if (drop === true) dropFiles(key, out.files); return out; }
     if (action === 'now' && held) { held.now = true; held.stop(); return { id }; }
     if (action === 'now') { waiting = nextOf(this.#read(key, id).queue ?? []); if (!waiting.length) throw new Error('It was sent already'); text = waiting.map((q) => q.text).filter(Boolean).join('\n\n'); files = waiting.flatMap((q) => q.files ?? []); mode ??= waiting[0].mode; asks ??= waiting[0].asks; }
-    if (action === 'again') { const last = this.#read(key, id).messages.at(-2); if (!last || held) throw new Error('There is nothing to try again'); text = last.text; files = last.files; }
+    if (action === 'again') { if (held) throw new Error('It is still answering'); const last = failedTurn(this.#read(key, id), at); text = last.text; files = last.files; }
     files = [...new Set(files ?? [])]; if (files.length > MAX_FILES && action === 'send') throw new Error(`At most ${MAX_FILES} files in one message`); files.forEach((f) => { if (!fs.existsSync(attachedPath(key, f))) throw new Error('An attached file is gone. Add it again'); });
     text = typeof text === 'string' ? text.trim() : '';
     if ((!text && !files.length) || text.length > 50000) throw new Error('Write a message of at most 50,000 characters');
     if (held && action === 'send') { // it waits its turn; the owner can take it back or send it at once
-      const queue = held.chat.queue ??= []; if (queue.length >= 10) throw new Error('Ten messages wait already'); queue.push({ text, ...(files.length ? { files } : {}), ...(['look', 'work'].includes(mode) ? { mode } : {}), ...(typeof asks === 'boolean' ? { asks } : {}), at: now() }); held.rev = ++this.#rev; this.#save(held); return { id, waits: true };
+      const queue = held.chat.queue ??= []; if (queue.length >= 10) throw new Error('Ten messages wait already'); queue.push({ text, ...(files.length ? { files } : {}), ...(['look', 'work'].includes(mode) ? { mode } : {}), ...(typeof asks === 'boolean' ? { asks } : {}), at: now() });
+      // It counts as waiting only once it is kept.
+      if (!this.#save(held)) { queue.pop(); throw new Error(`Not sent: ${UNSAVED}`); } held.rev = ++this.#rev; return { id, waits: true };
     }
     const s = settings(); let chat, free = null;
     try {
-    if (id !== undefined) { if (this.#busy.has(id)) throw new Error('It is still answering'); free = this.#lease(key, id); chat = structuredClone(this.#read(key, id)); if (action === 'now') chat.queue = (chat.queue ?? []).slice(waiting.length); if (action === 'again') chat.messages.splice(-2); if (chat.messages.length >= 400) throw new Error('This chat is long. Start a new one'); }
+    if (id !== undefined) { if (this.#busy.has(id)) throw new Error('It is still answering'); free = this.#lease(key, id); chat = structuredClone(this.#read(key, id)); if (action === 'now') chat.queue = (chat.queue ?? []).slice(waiting.length); if (action === 'again') { if (failedTurn(chat, at).text !== text) throw new Error(MOVED_ON); chat.messages.splice(-2); } if (chat.messages.length >= 400) throw new Error('This chat is long. Start a new one'); }
     else {
       engine ??= s.chatEngine; if (!['claude', 'codex', 'local', ...API_IDS].includes(engine)) throw new Error('That AI is not known'); if (isApi(engine)) apiEnv(engine);
       const old = this.list(key); if (old.length >= MAX_CHATS) throw new Error(`There are ${MAX_CHATS} chats already; remove some`);
@@ -239,7 +252,7 @@ export class Chats {
     free ??= this.#lease(key, chat.id);
     } catch (e) { free?.(); throw e; }
     // From here the place is taken, so a second message at the same moment is refused.
-    const answer = { by: chat.engine, text: '', steps: [], at: now() }, live = { key, chat, answer, rev: ++this.#rev, free, beat: setInterval(() => { try { fs.utimesSync(`${this.#file(key, chat.id)}.busy`, new Date(), new Date()); } catch { /* removed */ } }, this.beat), stopped: false, gone: false, stop: (forget) => { live.stopped = true; live.gone ||= forget === true; live.kill?.(); } };
+    const answer = { by: chat.engine, text: '', steps: [], at: now() }, live = { key, chat, answer, rev: ++this.#rev, free, beat: setInterval(free.beat, this.beat), stopped: false, gone: false, stop: (forget) => { live.stopped = true; live.gone ||= forget === true; live.kill?.(); } };
     live.beat.unref(); live.done = new Promise((r) => { live.finish = r; });
     // "/btw" only asks: this one answer may change nothing, whatever the chat may do.
     const aside = ASIDE.exec(text); if (aside && text.length > aside[0].length) live.look = true;
@@ -251,15 +264,28 @@ export class Chats {
     } catch (e) { answer.error ??= String(e.message).slice(0, 400); this.#end(live); }
     return { id: chat.id };
   }
-  #save(live) { if (!live.gone) try { writeJson(this.#file(live.key, live.chat.id), live.chat); } catch (e) { console.error('chat not saved:', e.code ?? e.message); } }
+  /// Whether it is kept now. Only the Smia that still holds the chat writes it: after a long sleep another one can
+  /// have taken it over, and then this answer stops and is kept as a chat of its own.
+  #save(live) {
+    if (live.gone) return true; const file = this.#file(live.key, live.chat.id);
+    try {
+      if (!live.lost) withLock(`${file}.busy`, () => { if (live.free.owned()) writeJson(file, live.chat); else live.lost = true; }, { wait: 2000 });
+      if (live.lost && !live.apart) { live.apart = crypto.randomBytes(8).toString('hex'); if (!live.over) setImmediate(() => live.kill?.()); }
+      if (live.lost) writeJson(this.#file(live.key, live.apart), { ...live.chat, id: live.apart, session: '', reseed: true, title: cut(`${live.chat.title} (kept apart)`, 80) });
+      return true;
+    } catch (e) { console.error('chat not saved:', e.code ?? e.message); return false; }
+  }
   #end(live) {
     if (this.#busy.get(live.chat.id) !== live) return;
     clearTimeout(live.hard); clearTimeout(live.late); clearInterval(live.saver); clearInterval(live.beat);
     live.answer.text = live.answer.text.trim(); if (live.stopped) { live.answer.stopped = true; delete live.answer.error; }
     live.answer.until = now(); if (live.err?.trim() && live.answer.error) live.answer.log = live.err.trim();
-    this.#busy.delete(live.chat.id); this.#save(live); live.free(); live.finish();
+    // An answer that cannot be kept (a full disk) stays here, in sight, and is tried again; nothing waiting goes out before.
+    if (live.answer.error === UNSAVED) delete live.answer.error; live.over = true; const kept = this.#save(live); live.rev = ++this.#rev;
+    if (!kept && !this.#closing) { live.answer.error ??= UNSAVED; live.beat = setInterval(live.free.beat, this.beat); live.beat.unref(); live.late = setTimeout(() => this.#end(live), this.again); live.late.unref(); return; }
+    this.#busy.delete(live.chat.id); live.free(); live.finish();
     // What the owner wrote meanwhile goes next, unless it went wrong or was stopped: then the owner decides.
-    if (live.chat.queue?.length && !live.gone && !this.#closing && (live.now || (!live.stopped && !live.answer.error))) setImmediate(() => { this.change(live.key, { action: 'now', id: live.chat.id }).catch(() => { /* it still waits, with its button */ }); });
+    if (live.chat.queue?.length && !live.gone && !live.lost && !this.#closing && (live.now || (!live.stopped && !live.answer.error))) setImmediate(() => { this.change(live.key, { action: 'now', id: live.chat.id }).catch(() => { /* it still waits, with its button */ }); });
   }
 
   /// The small local AI cannot open files, so it gets the words in them.
@@ -320,5 +346,5 @@ export class Chats {
     child.stdin.end(input);
   }
   /// Everything said so far is saved before the server goes.
-  async stopAll() { this.#closing = true; const all = [...this.#busy.values()]; for (const l of all) { l.stop(); l.answer.stopped = true; this.#save(l); } await Promise.all(all.map((l) => l.done)); }
+  async stopAll() { this.#closing = true; const all = [...this.#busy.values()]; for (const l of all) { l.stop(); l.answer.stopped = true; if (l.over) this.#end(l); else this.#save(l); } await Promise.all(all.map((l) => l.done)); }
 }

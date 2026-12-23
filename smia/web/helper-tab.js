@@ -20,7 +20,9 @@
     status.hidden = true;
     window.smia.helpers.load();
     addEventListener('hashchange', () => window.smia.helpers.load());
-  } catch {
-    status.textContent = 'Could not open your assistant. Check that Smia is running and reload this page.';
+  } catch (e) {
+    // A module that did not come means the server is away; anything else is a fault of the page, and says what it was.
+    const away = /import|fetch|load/i.test(e?.message || '');
+    status.textContent = away ? 'Could not open your assistant. Check that Smia is running and reload this page.' : 'This page could not start: ' + (e?.message || e);
   }
 })();

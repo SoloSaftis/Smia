@@ -8,7 +8,12 @@
   canvas.setAttribute('role', 'img'); canvas.tabIndex = 0; tip.className = 'muted office-tip';
   box.append(canvas, tip); // without a 2D canvas the office still says in words who does what
   const still = matchMedia?.('(prefers-reduced-motion: reduce)');
-  const people = new Map(); let rows = [], frame = 0, last = 0, confetti = [], width = 900, hover = null;
+  const people = new Map(); let rows = [], frame = 0, last = 0, drawn = 0, confetti = [], width = 900, hover = null, seen = false, stale = false;
+  // Nothing runs while the office is out of sight: the browser says when it comes into view, and only then is it worked out and drawn.
+  const shown = () => seen && !document.hidden;
+  if (globalThis.IntersectionObserver) new IntersectionObserver((e) => { seen = e.at(-1).isIntersecting; if (seen && stale) update(rows); else start(); }).observe(box);
+  else seen = true; // no observer (a test page): treat it as in view
+  document.addEventListener?.('visibilitychange', () => { if (shown() && stale) update(rows); else start(); });
 
   const hue = (name) => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; };
   const css = (v, d) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || d;
@@ -39,7 +44,7 @@
   };
 
   function update(list) {
-    rows = Array.isArray(list) ? list : []; const now = Date.now(), all = cast(now);
+    rows = Array.isArray(list) ? list : []; if (!shown()) { stale = true; return; } stale = false; const now = Date.now(), all = cast(now);
     for (const [name] of people) if (!all.some((p) => p.name === name)) people.delete(name);
     all.forEach((p, i) => {
       const at = spot(p, i), had = people.get(p.name);
@@ -119,6 +124,7 @@
   }
 
   function draw(now) {
+    frame = 0; if (now - drawn < 33 && !still?.matches) { start(); return; } drawn = now; // 30 frames a second is plenty for a little office
     const t = now / 1000, dt = Math.min(0.1, (now - (last || now)) / 1000); last = now;
     const w = Math.max(560, box.clientWidth || 900), dpr = globalThis.devicePixelRatio || 1;
     if (w !== width || canvas.width !== Math.round(w * dpr)) { width = w; canvas.width = Math.round(w * dpr); canvas.height = Math.round(H * dpr); canvas.style.width = w + 'px'; canvas.style.height = H + 'px'; }
@@ -131,13 +137,9 @@
     for (const p of list.filter((q) => !deskOf.has(q.i) || deskOf.get(q.i) !== q).sort((a, b) => a.y - b.y)) person(p, t);
     confetti = confetti.filter((c) => (c.life -= dt) > 0); for (const c of confetti) { c.vy += 260 * dt; c.x += c.vx * dt; c.y += c.vy * dt; ctx.fillStyle = c.c; ctx.fillRect(c.x, c.y, 4, 4); }
     if (!list.length) { ctx.fillStyle = css('--muted', '#aaa'); ctx.font = '13px system-ui'; ctx.fillText('The office is empty. Agents come in when they take a task.', 70, 110); }
-    frame = 0; start();
+    if (!still?.matches || confetti.length || [...people.values()].some((p) => Math.hypot(p.to.x - p.x, p.to.y - p.y) > 0.5)) start(); // with less motion: one drawing per change
   }
-  function start() {
-    if (frame || !ctx) return; const shown = !document.hidden && box.offsetParent !== null;
-    if (!shown) { frame = setTimeout(() => { frame = 0; start(); }, 1000); return; } // drawn only when the Agents page is on screen
-    frame = requestAnimationFrame(draw);
-  }
+  function start() { if (!frame && ctx && shown()) frame = requestAnimationFrame(draw); }
 
   // ---- Clicking an agent opens its task
   const at = (e) => { const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return [...people.values()].find((p) => Math.abs(p.x - x) < 16 && y > p.y - 30 && y < p.y + 46); };

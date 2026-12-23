@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import math
+import os
 import re
 import sys
 from datetime import date, timedelta
@@ -35,7 +36,9 @@ def save(name, data):
 
 
 def tomorrow():
-    return (date.today() + timedelta(days=1)).isoformat()
+    """The owner's tomorrow. Smia gives it, once for each request: the clock in here may be on another time zone."""
+    given = os.environ.get('SMIA_TOMORROW')
+    return date.fromisoformat(given).isoformat() if given else (date.today() + timedelta(days=1)).isoformat()
 
 
 def portions(item, snack=False):

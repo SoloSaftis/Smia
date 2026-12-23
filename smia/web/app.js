@@ -7,15 +7,35 @@
   const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
   const recall = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 
+  // ---- Work that repeats runs only while it is wanted: never while Smia is hidden (minimised, in the tray, another tab)
+  // and never while its page is closed. Its timer stops; showing Smia again or opening the page wakes it at once.
+  const jobs = new Set();
+  function every(ms, fn, when = () => true) {
+    // A turn that still waits for its answer is not asked again: slow answers never pile up.
+    const job = { t: 0, busy: false, run() {
+      job.t = 0; if (document.hidden || !when()) return;
+      if (!job.busy) try { const p = fn(); if (p?.then) { const over = () => { job.busy = false; }; job.busy = true; p.then(over, over); } } catch { /* the next turn tries again */ }
+      job.t = setTimeout(job.run, ms);
+    } };
+    jobs.add(job); job.t = setTimeout(job.run, ms); return job;
+  }
+  function wake() { if (!document.hidden) for (const j of jobs) if (!j.t) j.run(); }
+  document.addEventListener('visibilitychange', wake);
+
   // ---- Talking to the board server
-  async function get(path) { const r = await fetch(path, { cache: 'no-store' }); if (r.status === 204) return null; if (!r.ok) throw new Error('The board server answered ' + r.status); return r.json(); }
+  // Nothing waits for ever: a request that gets no answer in time ends, and says so.
+  async function ask(path, options, ms) {
+    try { return await fetch(path, ms && typeof AbortSignal === 'function' && AbortSignal.timeout ? { ...options, signal: AbortSignal.timeout(ms) } : options); }
+    catch (e) { throw e.name === 'TimeoutError' ? new Error('The board server did not answer in time. Look whether it was done before you try again.') : e; }
+  }
+  async function get(path, ms = 60000) { const r = await ask(path, { cache: 'no-store' }, ms); if (r.status === 204) return null; if (!r.ok) throw new Error('The board server answered ' + r.status); return r.json(); }
   const lists = new Map();
   // A name can be given to another project while this page is open. `held` is the project's identity from when the
   // owner began the text that is being saved: the server refuses it when the name now belongs to another project.
-  async function post(path, body, held) {
+  async function post(path, body, held, ms) {
     const list = held || lists.get(path.split('/')[2]);
-    const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-todo': '1', ...(list ? { 'x-todo-list': list } : {}) }, body: JSON.stringify(body) }), out = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(out.error || (r.status === 409 ? 'It was changed meanwhile; look again.' : 'Could not save.')), typeof out.moved === 'string' ? { moved: out.moved } : {});
+    const r = await ask(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-todo': '1', ...(list ? { 'x-todo-list': list } : {}) }, body: JSON.stringify(body) }, ms), out = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(out.error || (r.status === 409 ? 'It was changed meanwhile; look again.' : 'Could not save.')), { answered: true, status: r.status, ...(typeof out.moved === 'string' ? { moved: out.moved } : {}) }); // answered: the server said no; without it nobody knows whether it was done
     return out;
   }
 
@@ -51,23 +71,33 @@
   async function readLook() {
     try { const r = await fetch('/api/look'); if (!r.ok) return; const next = await r.json(), sign = JSON.stringify(next); if (sign === lookSign) return; lookSign = sign; desktopLook = next.desktop ? next : null; theme(recall('todoboard-theme') || 'system'); } catch { /* the server is restarting */ }
   }
-  readLook(); addEventListener('focus', readLook); document.addEventListener('visibilitychange', () => { if (!document.hidden) readLook(); }); setInterval(() => { if (!document.hidden) readLook(); }, 15000);
+  readLook(); addEventListener('focus', readLook); every(15000, readLook); // wake() looks again when Smia is shown
   document.querySelectorAll('button[data-theme]').forEach((b) => b.addEventListener('click', () => { remember('todoboard-theme', b.dataset.theme); theme(b.dataset.theme); }));
   addEventListener('storage', (e) => { if (e.key === 'todoboard-theme') theme(e.newValue || 'system'); });
 
   const button = (label, fn, cls) => { const b = el('button', cls, label); b.type = 'button'; b.addEventListener('click', () => fn(b)); return b; };
+  // A switch says On or Off; its name is the heading beside it, for a screen reader and to find it again after a new drawing.
+  const named = (title, ...controls) => { for (const c of controls) if (c?.getAttribute?.('role') === 'switch' && !c.getAttribute('aria-label')) c.setAttribute('aria-label', title); return controls; };
   const toggle = (label, on, fn) => { const b = button(label, () => fn(!on), 'switch'); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(on)); b.append(el('i')); return b; };
-  const twice = (label, fn) => { let at = 0; return button(label, (b) => { if (Date.now() - at > 4000) { at = Date.now(); b.textContent = 'Press again to ' + label.toLowerCase(); setTimeout(() => { b.textContent = label; }, 4000); } else fn(); }); };
+  // Asks for a second press. What the button says and what it does change together, whatever the computer's clock does.
+  const armed = new Set(); document.addEventListener('visibilitychange', () => { if (document.hidden) for (const off of [...armed]) off(); });
+  const twice = (label, fn) => {
+    let timer = 0;
+    const off = () => { clearTimeout(timer); timer = 0; armed.delete(off); b.textContent = label; };
+    const b = button(label, () => { if (timer) { off(); fn(); return; } timer = setTimeout(off, 4000); armed.add(off); b.textContent = 'Press again to ' + label.toLowerCase(); });
+    return b;
+  };
   const clock = (t) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   // The separate assistant window shares the same controls and requests.
   if (document.body.classList.contains('helpertab')) {
-    window.smia = { $, el, button, toggle, twice, get, post, clock, remember, recall };
+    window.smia = { every, wake, $, el, button, toggle, named, twice, get, post, clock, remember, recall };
     return;
   }
 
   // ---- Which project and which part
   function go(k, v) {
-    if (k !== key) { key = k; docs = null; seen = null; remember('smia-project', k); $('board').src = '/' + encodeURIComponent(k); paint(); pull(); }
+    setTimeout(wake, 0); // the page that opens may have work to wake
+    if (k !== key) { key = k; docs = null; seen = null; remember('smia-project', k); $('board').src = '/' + encodeURIComponent(k); paint(); pull(); window.smia.settings?.moved(); }
     if (view === 'games') window.smia.games?.close();
     view = VIEWS.includes(v) ? v : 'board'; remember('smia-view', view);
     if (!(view === 'helpers' && location.hash.startsWith('#' + key + '/helpers/')) && location.hash !== '#' + key + '/' + view) history.replaceState(null, '', '#' + key + '/' + view);
@@ -85,6 +115,7 @@
   let side = '', lastSide = 'projects';
   const small = () => innerWidth <= 820; // there it lies over the page, so it closes after a choice
   function showSide(what, focus) {
+    setTimeout(wake, 0);
     side = what; if (what) lastSide = what; $('left').hidden = what !== 'projects'; $('chat').hidden = what !== 'chat';
     for (const x of ['projects', 'chat']) $('toggle-' + x).setAttribute('aria-pressed', String(what === x)); $('toggle-left').setAttribute('aria-expanded', String(Boolean(what)));
     remember('smia-side', what || 'none'); remember('smia-last-side', lastSide);
@@ -148,21 +179,25 @@
     if (!lines.size) work.append(el('p', 'muted', 'No work logged yet.'));
   }
   function task(id) { page('board'); try { $('board').contentWindow.location.hash = 'task-' + encodeURIComponent(id); } catch { /* the board shows anyway */ } }
+  let asking = 0, applied = 0; // answers can come in another order than they were asked for: an older one never wins
   async function pull() {
-    const k = key; if (!k) return;
+    const k = key, mine = ++asking; if (!k) return;
     if (docs) paint(); // claims run out by the clock, not by a change
-    try { const s = await get('/api/' + encodeURIComponent(k) + '/state' + (seen ? '?since=' + encodeURIComponent(seen) : '')); if (k !== key) return; if (s) { docs = s.docs; seen = s.version; paint(); } $('offline').hidden = true; } catch { if (k === key) $('offline').hidden = false; }
+    try { const s = await get('/api/' + encodeURIComponent(k) + '/state' + (seen ? '?since=' + encodeURIComponent(seen) : ''), 15000); if (k !== key || mine < applied) return; applied = mine; if (s) { const first = !docs; docs = s.docs; seen = s.version; paint(); if (first) window.smia.settings?.moved(); } $('offline').hidden = true; } catch { if (k === key && mine >= applied) $('offline').hidden = false; }
   }
-  async function change(data) {
-    if (!docs || saving) return; saving = true; problem = ''; paint();
-    try { await post('/api/' + encodeURIComponent(key) + '/write', { op: docs['meta/summary'] ? 'update' : 'set', path: 'meta/summary', data }); } catch (e) { problem = e.message; }
+  // `at` is the project the pressed control was drawn for: a control left open never changes another one.
+  async function change(data, at = { key, list: lists.get(key) }) {
+    if (!docs || saving) return; problem = '';
+    if (at.key !== key || at.list !== lists.get(key)) { problem = 'Another project is open now, so nothing was changed. Look again.'; paint(); return; }
+    saving = true; paint();
+    try { await post('/api/' + encodeURIComponent(at.key) + '/write', { op: docs['meta/summary'] ? 'update' : 'set', path: 'meta/summary', data }, at.list, 20000); } catch (e) { problem = e.message; }
     saving = false; seen = null; await pull(); paint(); overview();
   }
   $('nonstop').addEventListener('click', () => { const on = !docs['meta/summary']?.nonStop; change({ nonStop: on, nonStopAt: new Date().toISOString(), ...(on ? { dispatchPaused: false } : {}) }); });
   $('pause').addEventListener('click', () => change({ dispatchPaused: !docs['meta/summary']?.dispatchPaused }));
 
   // ---- Small building blocks for the two pages below
-  const rowOf = (title, lines, ...ends) => { const r = el('div', 'row'), d = el('div'); d.append(el('b', null, title)); for (const l of lines) if (l) d.append(typeof l === 'string' ? el('p', 'muted', l) : l); r.append(d, ...ends.filter(Boolean)); return r; };
+  const rowOf = (title, lines, ...ends) => { const r = el('div', 'row'), d = el('div'); d.append(el('b', null, title)); for (const l of lines) if (l) d.append(typeof l === 'string' ? el('p', 'muted', l) : l); r.append(d, ...named(title, ...ends.filter(Boolean))); return r; };
   const source = (url) => { if (!/^https:\/\/(github|gitlab)\.com\//.test(url || '')) return null; const a = el('a', null, 'Look at its source'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
 
   // ---- Installing with one click: what is under way, for the Engines, Plugins and MCP pages
@@ -243,7 +278,7 @@
     if (focus && $(focus)) $(focus).focus();
   }
   // Fresh while it is looked at; never while somebody is typing or choosing.
-  setInterval(() => { if (showing('ai') && !aiBusy && !document.activeElement?.matches('#view-ai input[type="text"], #view-ai select, #view-ai button')) loadAi(); else if (showing('ai') && ai?.download && !ai.download.error && !aiBusy) loadAi(); }, 3000);
+  every(3000, () => { if (showing('ai') && !aiBusy && !document.activeElement?.matches('#view-ai input[type="text"], #view-ai select, #view-ai button')) return loadAi(); if (showing('ai') && ai?.download && !ai.download.error && !aiBusy) return loadAi(); }, () => showing('ai'));
 
   // ---- What the chat and the settings window build on
   const showing = (v) => view === v || window.smia.lent === v;
@@ -252,15 +287,15 @@
   scale(zoom);
   addEventListener('keydown', (e) => { if (!(e.ctrlKey || e.metaKey) || !['+', '=', '-', '0'].includes(e.key)) return; e.preventDefault(); scale(e.key === '0' ? 100 : zoom + (e.key === '-' ? -10 : 10)); });
   if (recall('smia-right') === '0') document.body.classList.add('no-right');
-  window.smia = { desktopLook: () => desktopLook, installs, listOf: (k) => lists.get(k), reload: () => overview(), $, el, button, toggle, twice, rowOf, get, post, clock, remember, recall, theme, scale, change, lent: '', view: () => view, meta: () => docs?.['meta/summary'] || {}, problem: () => problem, project: () => $('project-name').textContent, open: async (k) => { await overview(); go(k, 'board'); }, showSide: (what) => showSide(what), side: () => side, go: page, task, use: (k) => go(k, view), rows, live, no, key: () => key, boards: () => boards, showing, repaint: () => paint(), refresh: (v) => (['context', 'memory'].includes(v) ? window.smia[v].load() : loadAi()), source, saving: () => saving, again: async () => { seen = null; await pull(); } };
+  window.smia = { every, wake, desktopLook: () => desktopLook, installs, listOf: (k) => lists.get(k), reload: () => overview(), $, el, button, toggle, named, twice, rowOf, get, post, clock, remember, recall, theme, scale, change, lent: '', view: () => view, meta: () => docs?.['meta/summary'] || {}, problem: () => problem, project: () => $('project-name').textContent, open: async (k) => { await overview(); go(k, 'board'); }, showSide: (what) => showSide(what), side: () => side, go: page, task, use: (k) => go(k, view), rows, live, no, key: () => key, boards: () => boards, showing, repaint: () => paint(), refresh: (v) => (['context', 'memory'].includes(v) ? window.smia[v].load() : loadAi()), source, saving: () => saving, again: async () => { seen = null; await pull(); } };
 
   // ---- Start
   async function overview() {
-    try { boards = await get('/api/boards'); $('offline').hidden = true; for (const b of boards) { if (b.key === key && lists.has(b.key) && lists.get(b.key) !== b.list) return location.reload(); lists.set(b.key, b.list); } } catch { $('offline').hidden = false; return; }
-    if (key && !boards.some((b) => b.key === key)) { key = null; docs = null; $('board').removeAttribute('src'); }
+    try { boards = await get('/api/boards', 15000); $('offline').hidden = true; for (const b of boards) { if (b.key === key && lists.has(b.key) && lists.get(b.key) !== b.list) return location.reload(); lists.set(b.key, b.list); } } catch { $('offline').hidden = false; return; }
+    if (key && !boards.some((b) => b.key === key)) { key = null; docs = null; $('board').removeAttribute('src'); window.smia.settings?.moved(); }
     if (!key && boards.length) { const [k, v] = location.hash.slice(1).split('/'), has = (x) => boards.some((b) => b.key === x), last = recall('smia-project'); go(has(k) ? k : has(last) ? last : boards[0].key, v || recall('smia-view') || 'board'); } else paintProjects();
   }
   const wantsNew = location.hash === '#new', settingsPage = /^#settings-(connect|engines|ai)$/.exec(location.hash);
   addEventListener('DOMContentLoaded', async () => { const last = recall('smia-side'); if (['projects', 'chat'].includes(recall('smia-last-side'))) lastSide = recall('smia-last-side'); showSide(small() || last === 'none' ? '' : last === 'chat' ? 'chat' : 'projects'); await overview(); if (wantsNew) window.smia.start(); else if (settingsPage) window.smia.settings.open(settingsPage[1]); else if ($('offline').hidden) window.smia.tour.begin(); });
-  addEventListener('hashchange', () => { if (location.hash === '#new') window.smia.start(); }); setInterval(overview, 10000); setInterval(pull, 2500);
+  addEventListener('hashchange', () => { if (location.hash === '#new') window.smia.start(); }); every(10000, overview); every(2500, pull); // both pause while Smia is hidden; wake() brings them back at once
 })();

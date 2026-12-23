@@ -70,7 +70,7 @@
             const cancel = button('Cancel', () => { confirm.replaceWith(actions); remove.focus(); });
             const confirm = buttons(el('b', null, 'Delete this template? Existing jobs will stay.'), cancel,
               button('Delete template', () => attempt(async () => {
-                await change({ action: 'remove', id: t.id });
+                await change({ action: 'remove', id: t.id, was: t.stamp });
                 library('new'); message('Template deleted.');
               })));
             actions.replaceWith(confirm);
@@ -91,7 +91,7 @@
 
   function editor(source, copy = false) {
     editing = true;
-    let id = source?.yours && !copy ? source.id : undefined;
+    let id = source?.yours && !copy ? source.id : undefined, was = id && source.stamp;
     const t = structuredClone(source?.yours ? fields(source) : blank);
     if (source && !source.yours) {
       // Built-ins may have special tools or need more room for their description.
@@ -176,8 +176,8 @@
     const run = button('Try it on…', () => { if (form.reportValidity()) store(true); });
     function store(tryIt) {
       return attempt(async () => {
-        const saved = await change({ action: 'save', id, template: t });
-        id = saved.id;
+        const saved = await change({ action: 'save', id, template: t, was });
+        id = saved.id; was = saved.stamp;
         if (!tryIt) { library(id); message('Saved. You can add this job to any assistant.'); }
         else { message('Template saved.'); await helpers.addDesign(saved, target.value); editing = !window.smia.showing('helpers'); }
       });
